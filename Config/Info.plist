@@ -9,6 +9,8 @@
 		<key>Survey</key>
 		<string>Precise positions let CellScope match each network reading to the spot where it was taken.</string>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>CellScope estimates how far away nearby Bluetooth devices are from their signal strength. The list stays on this iPhone and is not saved.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

@@ -8,6 +8,9 @@ struct ResearchView: View {
             case "guide": PositioningGuideView()
             case "towers": TowerLibraryView()
             case "device": DeviceObservationsView()
+            case "signal": SignalDistanceView()
+            case "bluetooth": BluetoothView()
+            case "more": MoreDataView()
             default: menu
             }
         }
@@ -16,6 +19,9 @@ struct ResearchView: View {
     private var menu: some View {
         Screen(title: "Research") {
             link("Position solver", "Estimate a receiver's position from three or more towers and distances. Simulate, or enter your own.", "scope") { PositioningLabView() }
+            link("Distance from signal", "A distance range from the signal strength or timing advance shown in Field Test.", "ruler") { SignalDistanceView() }
+            link("Bluetooth distance", "Roughly how far away nearby Bluetooth devices are.", "wave.3.right") { BluetoothView() }
+            link("Get more cell data", "Signal bars, signal strength and cell ID that apps can't read by themselves.", "square.and.arrow.down") { MoreDataView() }
             link("Positioning methods", "Trilateration, triangulation, GPS, sector and network-based location, and how they differ.", "book") { PositioningGuideView() }
             link("Tower library", "Import a public dataset or enter towers by hand.", "antenna.radiowaves.left.and.right") { TowerLibraryView() }
             link("Your device observations", "What your recordings show about radio technology and place.", "iphone.gen3.radiowaves.left.and.right") { DeviceObservationsView() }
@@ -56,11 +62,11 @@ struct LimitsView: View {
             Panel(title: "What iOS gives an app") {
                 Text("None of the three. An app learns the radio technology of each line, which line carries data, and on iOS 26 a coarse link grade. “LTE” is true of every LTE cell in the country, so it says nothing about direction or distance.")
             }
-            Panel(title: "Why signal strength would not rescue it") {
-                Text("Even with RSRP, received power depends on transmit power, antenna direction, buildings, terrain and your hand. The same reading can come from very different distances, so converting it to metres gives a number without much meaning. CellScope never does this.")
+            Panel(title: "Why signal strength does not rescue it") {
+                Text("Even with RSRP, received power depends on transmit power, antenna direction, buildings, terrain and your hand. The same reading can come from very different distances, so converting it to metres gives a wide range, not a distance. Distance from signal shows that range for one cell. It is never drawn as a tower position or used in the position solver.")
             }
             Panel(title: "What you can do instead") {
-                Text("Read identifiers from Apple's Field Test screen and add them to an observation by hand. If the cell ID and area code match an imported dataset, CellScope shows the match. That links your phone to a listed cell, though the listed position is usually an estimate from crowd-sourced readings, not a survey.")
+                Text("Read identifiers from Apple's Field Test screen, by typing them or from a screenshot, and add them to an observation. If the cell ID and area code match an imported dataset, CellScope shows the match. That links your phone to a listed cell, though the listed position is usually an estimate from crowd-sourced readings, not a survey.")
             }
         }
         .font(.subheadline)

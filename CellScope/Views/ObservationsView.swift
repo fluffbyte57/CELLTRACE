@@ -71,7 +71,7 @@ struct SessionDetailView: View {
         switch filter {
         case .all: records.reversed()
         case .changes: records.reversed().filter { $0.trigger == .networkChange }
-        case .marks: records.reversed().filter { $0.trigger == .manual || $0.trigger == .fieldTest }
+        case .marks: records.reversed().filter { $0.trigger == .manual || $0.trigger == .fieldTest || $0.trigger == .shortcut }
         }
     }
 
@@ -263,6 +263,15 @@ struct ObservationDetailView: View {
                     }
                 } else { Note("No position was available when this was recorded.") }
             }
+            if let s = record.shortcut {
+                Panel(title: "From your shortcut") {
+                    let rows: [(String, String?)] = [
+                        ("Signal bars", s.bars.map(String.init)), ("Radio technology", s.radioTechnology), ("Carrier", s.carrierName),
+                        ("Country code", s.countryCode), ("Roaming", s.isRoaming.map { $0 ? "Yes" : "No" }),
+                    ]
+                    ForEach(rows.filter { $0.1 != nil }, id: \.0) { FieldRow($0.0, FieldValue($0.1, .external)) }
+                }
+            }
             if let f = record.fieldTest { fieldTest(f) }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -273,7 +282,7 @@ struct ObservationDetailView: View {
         Panel(title: "Field Test values") {
             let rows: [(String, String?)] = [
                 ("Cell ID", f.cellID.map { String($0) }), ("TAC", f.areaCode.map { String($0) }), ("PCI", f.pci.map { String($0) }), ("ARFCN", f.arfcn.map { String($0) }),
-                ("RSRP", f.rsrp.map { "\($0.formatted()) dBm" }), ("RSRQ", f.rsrq.map { "\($0.formatted()) dB" }), ("SINR", f.sinr.map { "\($0.formatted()) dB" }),
+                ("RSRP", f.rsrp.map { "\($0.formatted()) dBm" }), ("RSRQ", f.rsrq.map { "\($0.formatted()) dB" }), ("SINR", f.sinr.map { "\($0.formatted()) dB" }), ("Band", f.band),
             ]
             ForEach(rows.filter { $0.1 != nil }, id: \.0) { FieldRow($0.0, FieldValue($0.1, .userEntered)) }
             if let id = f.cellID, let s = FieldTestReading.splitLTE(cellID: id) {

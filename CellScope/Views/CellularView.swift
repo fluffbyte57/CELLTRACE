@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 extension CellularMonitor {
@@ -22,6 +23,7 @@ struct CellularView: View {
                 services
                 network
                 carrier
+                ShortcutPanel()
                 SignalPanel()
                 PhoneNumberPanel()
                 log
@@ -202,5 +204,26 @@ struct APICatalogView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The latest reading passed in by the user's shortcut. Shortcuts may read live signal bars; apps may not.
+private struct ShortcutPanel: View {
+    @Query private var latest: [NetworkObservation]
+
+    init() {
+        var d = FetchDescriptor<NetworkObservation>(predicate: #Predicate { $0.triggerRaw == "shortcut" }, sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+        d.fetchLimit = 1
+        _latest = Query(d)
+    }
+
+    var body: some View {
+        Panel(title: "Signal bars, through Shortcuts") {
+            if let o = latest.first, let r = o.record?.shortcut {
+                FieldRow("Latest reading", .value(r.summary, .external), detail: "\(o.timestamp.formatted(date: .abbreviated, time: .standard))")
+                Hairline()
+            } else { Note("Apple's Shortcuts app can read live signal bars and pass them to CellScope.") }
+            NavigationLink("How to set it up") { MoreDataView() }.font(.subheadline).padding(.top, 10)
+        }
     }
 }

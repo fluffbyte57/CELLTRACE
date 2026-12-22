@@ -20,6 +20,8 @@ let package = Package(
                 "Services/ExportService.swift",
                 "Research/TriangulationEngine.swift",
                 "Research/TowerDatasetImporter.swift",
+                "Research/DistanceModels.swift",
+                "Research/FieldTestParser.swift",
             ]
         ),
         .testTarget(name: "CellScopeCoreTests", dependencies: ["CellScopeCore"]),

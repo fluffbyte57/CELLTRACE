@@ -84,6 +84,32 @@ final class ObservationLogger {
         record(fieldTest == nil ? .manual : .fieldTest, note: note, fieldTest: fieldTest, evenIfPaused: true)
     }
 
+    static let shortcutSessionName = "Shortcuts readings"
+
+    /// Stores a reading from the user's shortcut, in the current recording or in a session kept for them.
+    func log(_ reading: ShortcutReading) throws {
+        cellular.refresh()
+        if state != .idle {
+            record(.shortcut, change: reading.summary, shortcut: reading, evenIfPaused: true)
+            if let errorMessage { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: errorMessage]) }
+            return
+        }
+        let name = Self.shortcutSessionName, now = Date.now
+        let target: RecordingSession
+        if let old = try context.fetch(FetchDescriptor<RecordingSession>(predicate: #Predicate { $0.name == name })).first {
+            target = old
+        } else {
+            target = RecordingSession(name: name, startedAt: now, heartbeat: policy.heartbeat)
+            context.insert(target)
+        }
+        target.endedAt = now
+        var r = makeRecord(.shortcut, in: target)
+        r.changeSummary = reading.summary
+        r.shortcut = reading
+        context.insert(try NetworkObservation(record: r, session: target))
+        try context.save()
+    }
+
     func delete(_ target: RecordingSession) {
         if target.id == session?.id { stop() }
         context.delete(target)
@@ -112,9 +138,27 @@ final class ObservationLogger {
     }
 
     private func record(_ trigger: ObservationTrigger, change: String? = nil, note: String? = nil,
-                        fieldTest: FieldTestReading? = nil, evenIfPaused: Bool = false) {
+                        fieldTest: FieldTestReading? = nil, shortcut: ShortcutReading? = nil, evenIfPaused: Bool = false) {
         guard let session, state == .recording || (evenIfPaused && state == .paused) else { return }
-        var r = ObservationRecord(sessionID: session.id, timestamp: .now, trigger: trigger, changeSummary: change)
+        var r = makeRecord(trigger, in: session)
+        r.changeSummary = change
+        r.fieldTest = fieldTest
+        r.shortcut = shortcut
+        r.note = note
+        do {
+            context.insert(try NetworkObservation(record: r, session: session))
+            count += 1
+            lastRecorded = r.timestamp
+            // Without a fix, keep the previous reference point so the next fix still counts as movement.
+            last = .init(time: r.timestamp, point: r.point ?? last?.point)
+            save()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func makeRecord(_ trigger: ObservationTrigger, in session: RecordingSession) -> ObservationRecord {
+        var r = ObservationRecord(sessionID: session.id, timestamp: .now, trigger: trigger)
         r.apply(cellular.snapshot, carrierLabel: Preferences.carrierLabel)
         // The latest fix is stored with its own timestamp, so an old position is never passed off as current.
         // After ten minutes it says too little about where the phone is, so it is left out.
@@ -129,18 +173,7 @@ final class ObservationLogger {
             r.locationTimestamp = f.timestamp
             r.locationIsSimulated = f.isSimulated
         }
-        r.fieldTest = fieldTest
-        r.note = note
-        do {
-            context.insert(try NetworkObservation(record: r, session: session))
-            count += 1
-            lastRecorded = r.timestamp
-            // Without a fix, keep the previous reference point so the next fix still counts as movement.
-            last = .init(time: r.timestamp, point: r.point ?? last?.point)
-            save()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        return r
     }
 
     private func save() {

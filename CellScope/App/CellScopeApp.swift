@@ -40,6 +40,9 @@ private final class Launch {
 @MainActor
 @Observable
 final class AppModel {
+    /// For the Shortcuts action, which iOS runs outside the view hierarchy.
+    private(set) static var shared: AppModel?
+
     let container: ModelContainer
     let cellular = CellularMonitor()
     let location = LocationMonitor()
@@ -52,6 +55,7 @@ final class AppModel {
         logger = ObservationLogger(context: container.mainContext, cellular: cellular, location: location)
         cellular.start()
         signal.start()
+        Self.shared = self
     }
 }
 

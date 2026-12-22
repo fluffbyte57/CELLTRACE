@@ -223,3 +223,110 @@ final class LoggingTests: XCTestCase {
         XCTAssertEqual(CoordinateFormat.latitude(-33.5, accuracy: 3000), "33.50° S")
     }
 }
+
+final class DistanceTests: XCTestCase {
+    func testPathLossMatchesPublishedFormulas() {
+        // Worked by hand from TR 38.901 table 7.4.1-1.
+        XCTAssertEqual(SignalDistance.clear(100, 2, .tower), 28 + 44 + 6.02, accuracy: 0.01)
+        XCTAssertEqual(SignalDistance.blocked(1000, 2, .tower), 13.54 + 117.24 + 6.02, accuracy: 0.01)
+        XCTAssertEqual(SignalDistance.blocked(200, 28, .smallCell), 22.4 + 35.3 * 2.30103 + 21.3 * 1.44716, accuracy: 0.01)
+        // The two line-of-sight pieces must meet at the breakpoint, and loss must never fall with distance.
+        for site in SignalDistance.Site.allCases {
+            for f in [0.75, 2.1, 3.7, 28] {
+                var last = 0.0
+                for d in stride(from: 26.0, to: 5000, by: 1) {
+                    let l = SignalDistance.clear(d, f, site)
+                    XCTAssertGreaterThanOrEqual(l, last - 0.01)
+                    if last > 0 { XCTAssertLessThan(l - last, 0.8) }
+                    last = l
+                }
+            }
+        }
+    }
+
+    func testSignalRangeIsWideAndOrdered() {
+        var previous = 0.0
+        for rsrp in stride(from: -60.0, through: -120, by: -10) {
+            let r = SignalDistance.estimate(rsrp: rsrp, gigahertz: 2.1, site: .tower, place: .outdoors)
+            XCTAssertGreaterThanOrEqual(r.near, previous)
+            if let far = r.far { XCTAssertGreaterThan(far, r.near * 3) }
+            previous = r.near
+        }
+        let out = SignalDistance.estimate(rsrp: -100, gigahertz: 2.1, site: .tower, place: .outdoors)
+        let inside = SignalDistance.estimate(rsrp: -100, gigahertz: 2.1, site: .tower, place: .indoors)
+        XCTAssertLessThan(inside.near, out.near)
+        XCTAssertNil(SignalDistance.estimate(rsrp: -120, gigahertz: 0.75, site: .tower, place: .outdoors).far)
+    }
+
+    func testSignalRangeCoversSimulatedTruth() {
+        var rng = SystemRandomNumberGenerator(), hits = 0
+        func normal() -> Double { (-2 * log(Double.random(in: 1e-12..<1, using: &rng))).squareRoot() * cos(2 * .pi * Double.random(in: 0..<1, using: &rng)) }
+        for i in 0..<4000 {
+            let d = pow(10, Double.random(in: 1.7...3.5, using: &rng)), isBlocked = i % 2 == 0
+            let loss = isBlocked ? SignalDistance.blocked(d, 2.1, .tower) : SignalDistance.clear(d, 2.1, .tower)
+            let rsrp = 32 + 6 * normal() - 5 + 4 * normal() - loss + (isBlocked ? 6 : 4) * normal()
+            let r = SignalDistance.estimate(rsrp: rsrp, gigahertz: 2.1, site: .tower, place: .outdoors)
+            if d >= r.near, d <= r.far ?? .infinity { hits += 1 }
+        }
+        XCTAssertGreaterThan(Double(hits) / 4000, 0.88)
+    }
+
+    func testTimingAdvance() {
+        XCTAssertEqual(TimingAdvance.step(numerology: 0), 78.07, accuracy: 0.01)
+        XCTAssertEqual(TimingAdvance.step(numerology: 1), 39.04, accuracy: 0.01)
+        XCTAssertEqual(TimingAdvance.range(0, numerology: 0).near, 0)
+        XCTAssertEqual(TimingAdvance.range(10, numerology: 0).far ?? 0, 858.8, accuracy: 0.1)
+        XCTAssertEqual(CellBand.named("N77")?.numerology, 1)
+        XCTAssertEqual(CellBand.named("n261")?.numerology, 3)
+        XCTAssertEqual(CellBand.named("B66")?.numerology, 0)
+    }
+
+    func testBluetooth() {
+        var m = BluetoothDistance()
+        XCTAssertEqual(m.distance(rssi: -59), 1, accuracy: 1e-9)
+        m.surroundings = .open
+        XCTAssertEqual(m.distance(rssi: -79), 10, accuracy: 1e-9)
+        let loose = m.range(rssi: -79)
+        m.isCalibrated = true
+        XCTAssertLessThan(m.range(rssi: -79).far!, loose.far!)
+        var s = SignalSmoother(size: 5)
+        XCTAssertNil(s.value)
+        for v in [-60.0, -61, -95, -60, -62, -60] { s.add(v) }
+        XCTAssertEqual(s.value, -61)
+        XCTAssertEqual(s.count, 5)
+    }
+
+    func testFieldTestScreenshotLTE() {
+        // Label and value as separate pieces, slightly misaligned, out of order.
+        func t(_ s: String, _ x: Double, _ y: Double) -> ScreenText { .init(text: s, x: x, y: y, height: 0.02) }
+        let r = FieldTestParser.parse([
+            t("26448641", 0.7, 0.202), t("Cell Identity", 0.1, 0.2), t("Physical Cell ID", 0.1, 0.25), t("301", 0.8, 0.251),
+            t("TAC", 0.1, 0.3), t("7936", 0.8, 0.3), t("Band", 0.1, 0.35), t("66", 0.8, 0.35), t("Bandwidth", 0.1, 0.4), t("20 MHz", 0.8, 0.4),
+            t("EARFCN", 0.1, 0.45), t("66786", 0.8, 0.45), t("rsrp0", 0.1, 0.5), t("−95.5 dBm", 0.8, 0.5), t("rsrq0", 0.1, 0.55), t("-11", 0.8, 0.55),
+            t("sinr0", 0.1, 0.6), t("12.0", 0.8, 0.6),
+        ])
+        XCTAssertEqual(r, FieldTestReading(cellID: 26448641, areaCode: 7936, pci: 301, arfcn: 66786, rsrp: -95.5, rsrq: -11, sinr: 12, band: "B66"))
+        XCTAssertTrue(r.problems.isEmpty)
+    }
+
+    func testFieldTestScreenshotNR() {
+        let r = FieldTestParser.parse(rows: ["NR Serving Cell", "phy_cell_id: 512", "NR-ARFCN: 648672", "freq_band_ind: 77", "SS-RSRP", "-101", "SS-SINR 4", "IMEI 35 000000 000000 0"])
+        XCTAssertEqual(r, FieldTestReading(pci: 512, arfcn: 648672, rsrp: -101, sinr: 4, band: "n77"))
+        XCTAssertTrue(FieldTestParser.parse(rows: ["Settings", "Wi-Fi", "9:41"]).isEmpty)
+        // A lost minus sign is reported, not silently corrected.
+        XCTAssertEqual(FieldTestParser.parse(rows: ["RSRP 95"]).problems.count, 1)
+    }
+
+    func testOldRecordsStillDecode() throws {
+        let sid = UUID()
+        var o = ObservationRecord(sessionID: sid, timestamp: Date(timeIntervalSince1970: 1_700_000_000), trigger: .fieldTest)
+        o.fieldTest = FieldTestReading(rsrp: -90)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(o)) as? [String: Any])
+        XCTAssertNil(json["shortcut"])
+        json["shortcut"] = nil
+        XCTAssertEqual(try JSONDecoder().decode(ObservationRecord.self, from: JSONSerialization.data(withJSONObject: json)), o)
+        o.shortcut = ShortcutReading(bars: 1, radioTechnology: "5G", isRoaming: true)
+        XCTAssertEqual(o.shortcut?.summary, "1 bar, 5G, roaming")
+        XCTAssertTrue(ExportService.csv([o]).contains(",1,5G,,,true,"))
+    }
+}

@@ -1,7 +1,7 @@
 import Foundation
 
 enum ObservationTrigger: String, Codable, Sendable, CaseIterable {
-    case sessionStart, resumed, networkChange, movement, heartbeat, manual, fieldTest
+    case sessionStart, resumed, networkChange, movement, heartbeat, manual, fieldTest, shortcut
 
     var title: String {
         switch self {
@@ -12,12 +12,13 @@ enum ObservationTrigger: String, Codable, Sendable, CaseIterable {
         case .heartbeat: "Heartbeat"
         case .manual: "Manual mark"
         case .fieldTest: "Field Test entry"
+        case .shortcut: "Shortcuts reading"
         }
     }
 }
 
-/// Values the user copied from Apple's built-in Field Test screen (dial *3001#12345#).
-/// CellScope cannot read these itself, so they are always labelled user-entered.
+/// Values from Apple's built-in Field Test screen (dial *3001#12345#), typed in or read from the user's
+/// screenshot. CellScope cannot read the modem itself, so they are always labelled user-entered.
 struct FieldTestReading: Codable, Hashable, Sendable {
     var cellID: Int?
     var areaCode: Int?
@@ -26,9 +27,17 @@ struct FieldTestReading: Codable, Hashable, Sendable {
     var rsrp: Double?
     var rsrq: Double?
     var sinr: Double?
+    /// Such as "B66" for LTE or "n77" for 5G.
+    var band: String?
 
     var isEmpty: Bool {
-        cellID == nil && areaCode == nil && pci == nil && arfcn == nil && rsrp == nil && rsrq == nil && sinr == nil
+        cellID == nil && areaCode == nil && pci == nil && arfcn == nil && rsrp == nil && rsrq == nil && sinr == nil && band == nil
+    }
+
+    /// Fills gaps from another page of the same screen. Values already present win.
+    mutating func fill(from o: FieldTestReading) {
+        cellID = cellID ?? o.cellID; areaCode = areaCode ?? o.areaCode; pci = pci ?? o.pci; arfcn = arfcn ?? o.arfcn
+        rsrp = rsrp ?? o.rsrp; rsrq = rsrq ?? o.rsrq; sinr = sinr ?? o.sinr; band = band ?? o.band
     }
 
     /// 3GPP reporting ranges; anything outside is almost certainly a typing mistake.
@@ -50,6 +59,21 @@ struct FieldTestReading: Codable, Hashable, Sendable {
     /// An LTE cell identity is 28 bits: 20 bits of eNodeB ID and 8 bits of cell (sector) ID.
     static func splitLTE(cellID: Int) -> (eNodeB: Int, sector: Int)? {
         (0...268_435_455).contains(cellID) ? (cellID >> 8, cellID & 0xFF) : nil
+    }
+}
+
+/// What Apple's own Shortcuts action "Get Network Details" reported and the user's shortcut passed on.
+/// iOS gives Shortcuts a few values that it withholds from apps, including live signal bars.
+struct ShortcutReading: Codable, Hashable, Sendable {
+    var bars: Int?
+    var radioTechnology: String?
+    var carrierName: String?
+    var countryCode: String?
+    var isRoaming: Bool?
+
+    var summary: String {
+        [bars.map { "\($0) \($0 == 1 ? "bar" : "bars")" }, radioTechnology, carrierName, isRoaming == true ? "roaming" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -89,6 +113,7 @@ struct ObservationRecord: Codable, Hashable, Sendable, Identifiable {
     var carrierSource: Provenance?
 
     var fieldTest: FieldTestReading?
+    var shortcut: ShortcutReading?
     var note: String?
 
     var point: GeoPoint? {

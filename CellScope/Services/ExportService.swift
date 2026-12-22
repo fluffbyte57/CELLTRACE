@@ -31,7 +31,8 @@ enum ExportService {
         "serviceState": "Derived: inferred from radioTechnology and the cellular data path. iOS has no registration flag.",
         "pathStatus, pathInterface, isExpensive, isConstrained, cellularLinkQuality": "Measured: reported by the Network framework.",
         "carrierName": "See carrierSource. userEntered means typed by the user, because iOS withholds the carrier name.",
-        "fieldTest": "User-entered: transcribed by hand from Apple's Field Test screen. Not read by CellScope.",
+        "fieldTest": "User-entered: typed, or read from the user's screenshot of Apple's Field Test screen and checked by them. Not read from the modem by CellScope.",
+        "shortcut": "Passed in by the user's shortcut, normally from Apple's Get Network Details action.",
     ]
 
     static let csvColumns = [
@@ -41,7 +42,8 @@ enum ExportService {
         "radio_technology", "radio_technology_name", "service_count", "services", "data_service_id",
         "service_state_derived", "path_status", "path_interface", "is_expensive", "is_constrained", "cellular_link_quality",
         "carrier_name", "carrier_source",
-        "user_cell_id", "user_tac", "user_pci", "user_arfcn", "user_rsrp_dbm", "user_rsrq_db", "user_sinr_db", "note",
+        "user_cell_id", "user_tac", "user_pci", "user_arfcn", "user_rsrp_dbm", "user_rsrq_db", "user_sinr_db", "user_band",
+        "shortcut_bars", "shortcut_radio_technology", "shortcut_carrier", "shortcut_country", "shortcut_roaming", "note",
     ]
 
     static func data(for export: SessionExport, format: ExportFormat) throws -> Data {
@@ -66,7 +68,7 @@ enum ExportService {
             func n(_ v: Double?) -> String { v.map { String($0) } ?? "" }
             func i(_ v: Int?) -> String { v.map { String($0) } ?? "" }
             func b(_ v: Bool?) -> String { v.map { $0 ? "true" : "false" } ?? "" }
-            let f = r.fieldTest
+            let f = r.fieldTest, s = r.shortcut
             let fields: [String] = [
                 r.id.uuidString, r.sessionID.uuidString, timestamp(r.timestamp), r.trigger.rawValue, r.changeSummary ?? "",
                 n(r.latitude), n(r.longitude), n(r.horizontalAccuracy), n(r.altitude), n(r.verticalAccuracy),
@@ -75,7 +77,8 @@ enum ExportService {
                 r.services.map { "\($0.id)=\($0.technology ?? "")" }.joined(separator: ";"), r.dataServiceID ?? "",
                 r.serviceState.rawValue, r.pathStatus ?? "", r.pathInterface ?? "", b(r.isExpensive), b(r.isConstrained), r.cellularLinkQuality ?? "",
                 r.carrierName ?? "", r.carrierSource?.rawValue ?? "",
-                i(f?.cellID), i(f?.areaCode), i(f?.pci), i(f?.arfcn), n(f?.rsrp), n(f?.rsrq), n(f?.sinr), r.note ?? "",
+                i(f?.cellID), i(f?.areaCode), i(f?.pci), i(f?.arfcn), n(f?.rsrp), n(f?.rsrq), n(f?.sinr), f?.band ?? "",
+                i(s?.bars), s?.radioTechnology ?? "", s?.carrierName ?? "", s?.countryCode ?? "", b(s?.isRoaming), r.note ?? "",
             ]
             lines.append(fields.map(escape).joined(separator: ","))
         }
