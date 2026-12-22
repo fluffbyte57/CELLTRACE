@@ -27,7 +27,7 @@ final class CellularMonitor: NSObject {
     @ObservationIgnored private let telephony = CTTelephonyNetworkInfo()
     @ObservationIgnored private let cellularData = CTCellularData()
     @ObservationIgnored private let defaultPath = NWPathMonitor()
-    @ObservationIgnored private let cellularPath = nw_path_monitor_create_with_type(.cellular)
+    @ObservationIgnored private let cellularPath = nw_path_monitor_create_with_type(nw_interface_type_cellular)
     @ObservationIgnored private var started = false
 
     func start() {
@@ -51,7 +51,7 @@ final class CellularMonitor: NSObject {
         if #available(iOS 26.0, *) { isLinkQualitySupported = true }
         nw_path_monitor_set_queue(cellularPath, .main)
         nw_path_monitor_set_update_handler(cellularPath) { [weak self] path in
-            let available = nw_path_get_status(path) == .satisfied
+            let available = nw_path_get_status(path) == nw_path_status_satisfied
             let quality = Self.linkQuality(path)
             Task { @MainActor in
                 self?.update { $0.cellularPathAvailable = available; $0.cellularLinkQuality = quality }
