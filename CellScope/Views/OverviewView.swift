@@ -85,7 +85,7 @@ struct LocationAccessPrompt: View {
             switch location.authorization {
             case .notDetermined:
                 Note("CellScope pairs each network reading with where you were standing, and draws your trail. Positions are stored only on this iPhone. GPS runs while a screen shows it or you are recording.")
-                Button("Allow location") { location.requestAccess() }.buttonStyle(.borderedProminent)
+                Button("Allow location") { location.requestAccess() }.buttonStyle(.primary)
             case .denied, .restricted:
                 Note("Location is off, so observations are recorded without coordinates. Everything else still works.")
                 Button("Open Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.buttonStyle(.bordered)
@@ -125,11 +125,11 @@ struct RecorderPanel: View {
             HStack(spacing: 10) {
                 switch logger.state {
                 case .idle:
-                    Button { logger.start() } label: { Label("Start", systemImage: "record.circle") }.buttonStyle(.borderedProminent)
+                    Button { logger.start() } label: { Label("Start", systemImage: "record.circle") }.buttonStyle(.primary)
                 case .recording:
                     Button { logger.pause() } label: { Label("Pause", systemImage: "pause.fill") }.buttonStyle(.bordered)
                 case .paused:
-                    Button { logger.resume() } label: { Label("Resume", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                    Button { logger.resume() } label: { Label("Resume", systemImage: "play.fill") }.buttonStyle(.primary)
                 }
                 if logger.state != .idle {
                     Button { logger.stop() } label: { Label("Stop", systemImage: "stop.fill") }.buttonStyle(.bordered).tint(Theme.critical)

@@ -111,6 +111,23 @@ struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.hairline).frame(height: 1) }
 }
 
+/// Filled button with dark text and icon, since white is hard to read on the light accent colour.
+struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold).foregroundStyle(.black)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Theme.accent, in: Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .contentShape(Capsule())
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+}
+
 struct StatusDot: View {
     let color: Color
     var body: some View { Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true) }

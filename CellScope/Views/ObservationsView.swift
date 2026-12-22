@@ -6,9 +6,10 @@ struct ObservationsView: View {
     @Environment(ObservationLogger.self) private var logger
     @Query(sort: \RecordingSession.startedAt, order: .reverse) private var sessions: [RecordingSession]
     @State private var pendingDelete: RecordingSession?
+    @State private var path: [UUID] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 RecorderPanel().listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 Section("Sessions") {
@@ -23,6 +24,7 @@ struct ObservationsView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Observations")
+            .onAppear { if DebugLaunch.value("page") == "latest", let s = sessions.first { path = [s.id] } }
             .navigationDestination(for: UUID.self) { id in
                 if let s = sessions.first(where: { $0.id == id }) { SessionDetailView(session: s) }
             }

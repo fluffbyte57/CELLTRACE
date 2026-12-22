@@ -45,7 +45,7 @@ struct PositioningLabView: View {
                 }
                 .font(.subheadline)
                 HStack(spacing: 10) {
-                    Button(lab.isFullySimulated ? "New random noise" : "Replace all with simulated") { lab.simulate(newNoise: true) }.buttonStyle(.borderedProminent).disabled(lab.receiver == nil || lab.sites.isEmpty)
+                    Button(lab.isFullySimulated ? "New random noise" : "Replace all with simulated") { lab.simulate(newNoise: true) }.buttonStyle(.primary).disabled(lab.receiver == nil || lab.sites.isEmpty)
                     Button("Reset example") { lab.loadExample(); camera = .automatic }.buttonStyle(.bordered)
                 }
                 .padding(.top, 10)

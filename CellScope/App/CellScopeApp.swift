@@ -55,12 +55,23 @@ final class AppModel {
     }
 }
 
+/// Launch arguments used by the CI smoke test, such as `-startTab map`. Always nil in release builds.
+enum DebugLaunch {
+    static func value(_ key: String) -> String? {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: key)
+        #else
+        return nil
+        #endif
+    }
+}
+
 enum AppTab: String { case overview, cellular, map, observations, research }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
-    @State private var tab = RootView.initialTab
+    @State private var tab = DebugLaunch.value("startTab").flatMap(AppTab.init(rawValue:)) ?? .overview
 
     var body: some View {
         TabView(selection: $tab) {
@@ -75,15 +86,7 @@ struct RootView: View {
             if new == .active { model.cellular.refresh() }
         }
         .onChange(of: tab) { updateGPS() }
-    }
-
-    /// Debug builds accept `-startTab map` as a launch argument, used by the CI screenshots.
-    private static var initialTab: AppTab {
-        #if DEBUG
-        return UserDefaults.standard.string(forKey: "startTab").flatMap(AppTab.init(rawValue:)) ?? .overview
-        #else
-        return .overview
-        #endif
+        .onAppear { if DebugLaunch.value("autoRecord") != nil { model.logger.start() } }
     }
 
     /// GPS runs for display only on the two tabs that show it.

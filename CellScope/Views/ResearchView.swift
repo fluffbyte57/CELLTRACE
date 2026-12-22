@@ -3,14 +3,24 @@ import SwiftUI
 struct ResearchView: View {
     var body: some View {
         NavigationStack {
-            Screen(title: "Research") {
-                link("Position solver", "Estimate a receiver's position from three or more towers and distances. Simulate, or enter your own.", "scope") { PositioningLabView() }
-                link("Positioning methods", "Trilateration, triangulation, GPS, sector and network-based location, and how they differ.", "book") { PositioningGuideView() }
-                link("Tower library", "Import a public dataset or enter towers by hand.", "antenna.radiowaves.left.and.right") { TowerLibraryView() }
-                link("Your device observations", "What your recordings show about radio technology and place.", "iphone.gen3.radiowaves.left.and.right") { DeviceObservationsView() }
-                link("Why this phone can't locate towers", "What a third-party app would need, and what iOS gives it.", "lock") { LimitsView() }
-                link("API availability", "Every field, its source, and its status.", "checklist") { APICatalogView() }
+            switch DebugLaunch.value("page") {
+            case "solver": PositioningLabView()
+            case "guide": PositioningGuideView()
+            case "towers": TowerLibraryView()
+            case "device": DeviceObservationsView()
+            default: menu
             }
+        }
+    }
+
+    private var menu: some View {
+        Screen(title: "Research") {
+            link("Position solver", "Estimate a receiver's position from three or more towers and distances. Simulate, or enter your own.", "scope") { PositioningLabView() }
+            link("Positioning methods", "Trilateration, triangulation, GPS, sector and network-based location, and how they differ.", "book") { PositioningGuideView() }
+            link("Tower library", "Import a public dataset or enter towers by hand.", "antenna.radiowaves.left.and.right") { TowerLibraryView() }
+            link("Your device observations", "What your recordings show about radio technology and place.", "iphone.gen3.radiowaves.left.and.right") { DeviceObservationsView() }
+            link("Why this phone can't locate towers", "What a third-party app would need, and what iOS gives it.", "lock") { LimitsView() }
+            link("API availability", "Every field, its source, and its status.", "checklist") { APICatalogView() }
         }
     }
 
