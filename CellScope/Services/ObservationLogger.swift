@@ -84,29 +84,36 @@ final class ObservationLogger {
         record(fieldTest == nil ? .manual : .fieldTest, note: note, fieldTest: fieldTest, evenIfPaused: true)
     }
 
-    static let shortcutSessionName = "Shortcuts readings"
+    static let shortcutSessionName = "Shortcuts readings", fieldTestSessionName = "Field Test readings"
 
-    /// Stores a reading from the user's shortcut, in the current recording or in a session kept for them.
+    /// Stores a reading from the user's shortcut.
     func log(_ reading: ShortcutReading) throws {
+        try keep(.shortcut, in: Self.shortcutSessionName) { $0.changeSummary = reading.summary; $0.shortcut = reading }
+    }
+
+    /// Stores a Field Test reading, with a position the caller already has if there is one.
+    func log(_ reading: FieldTestReading, at fix: LocationFix?) throws {
+        try keep(.fieldTest, in: Self.fieldTestSessionName) { $0.fieldTest = reading; if let fix { $0.apply(fix) } }
+    }
+
+    /// Adds to the current recording, or to a standing session when nothing is being recorded.
+    private func keep(_ trigger: ObservationTrigger, in name: String, _ fill: (inout ObservationRecord) -> Void) throws {
         cellular.refresh()
-        if state != .idle {
-            record(.shortcut, change: reading.summary, shortcut: reading, evenIfPaused: true)
-            if let errorMessage { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: errorMessage]) }
-            return
-        }
-        let name = Self.shortcutSessionName, now = Date.now
-        let target: RecordingSession
-        if let old = try context.fetch(FetchDescriptor<RecordingSession>(predicate: #Predicate { $0.name == name })).first {
-            target = old
-        } else {
+        let now = Date.now, target: RecordingSession
+        if let session { target = session }
+        else if let old = try context.fetch(FetchDescriptor<RecordingSession>(predicate: #Predicate { $0.name == name })).first { target = old }
+        else {
             target = RecordingSession(name: name, startedAt: now, heartbeat: policy.heartbeat)
             context.insert(target)
         }
-        target.endedAt = now
-        var r = makeRecord(.shortcut, in: target)
-        r.changeSummary = reading.summary
-        r.shortcut = reading
+        var r = makeRecord(trigger, in: target)
+        fill(&r)
         context.insert(try NetworkObservation(record: r, session: target))
+        if session == nil { target.endedAt = now } else {
+            count += 1
+            lastRecorded = r.timestamp
+            last = .init(time: r.timestamp, point: r.point ?? last?.point)
+        }
         try context.save()
     }
 
@@ -138,12 +145,11 @@ final class ObservationLogger {
     }
 
     private func record(_ trigger: ObservationTrigger, change: String? = nil, note: String? = nil,
-                        fieldTest: FieldTestReading? = nil, shortcut: ShortcutReading? = nil, evenIfPaused: Bool = false) {
+                        fieldTest: FieldTestReading? = nil, evenIfPaused: Bool = false) {
         guard let session, state == .recording || (evenIfPaused && state == .paused) else { return }
         var r = makeRecord(trigger, in: session)
         r.changeSummary = change
         r.fieldTest = fieldTest
-        r.shortcut = shortcut
         r.note = note
         do {
             context.insert(try NetworkObservation(record: r, session: session))
@@ -163,15 +169,7 @@ final class ObservationLogger {
         // The latest fix is stored with its own timestamp, so an old position is never passed off as current.
         // After ten minutes it says too little about where the phone is, so it is left out.
         if let f = location.fix, r.timestamp.timeIntervalSince(f.timestamp) < 600 {
-            r.latitude = f.point.latitude
-            r.longitude = f.point.longitude
-            r.horizontalAccuracy = f.horizontalAccuracy
-            r.altitude = f.altitude
-            r.verticalAccuracy = f.verticalAccuracy
-            r.speed = f.speed
-            r.course = f.course
-            r.locationTimestamp = f.timestamp
-            r.locationIsSimulated = f.isSimulated
+            r.apply(f)
         }
         return r
     }
@@ -189,5 +187,19 @@ final class ObservationLogger {
             s.wasInterrupted = true
         }
         save()
+    }
+}
+
+private extension ObservationRecord {
+    mutating func apply(_ f: LocationFix) {
+        latitude = f.point.latitude
+        longitude = f.point.longitude
+        horizontalAccuracy = f.horizontalAccuracy
+        altitude = f.altitude
+        verticalAccuracy = f.verticalAccuracy
+        speed = f.speed
+        course = f.course
+        locationTimestamp = f.timestamp
+        locationIsSimulated = f.isSimulated
     }
 }

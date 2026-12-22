@@ -98,12 +98,12 @@ struct BluetoothView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        Screen(title: "Bluetooth distance") {
+        Screen(title: "Bluetooth finder") {
             Panel {
                 Picker("Surroundings", selection: $surroundings) { ForEach(BluetoothDistance.Surroundings.allCases) { Text($0.rawValue).tag($0) } }
                     .pickerStyle(.segmented)
                 Toggle("Named devices only", isOn: $namedOnly).font(.subheadline).padding(.top, 10)
-                Note("Estimated from signal strength. A body or wall in the way can make a device look several times farther. Tap a device to calibrate it.").padding(.top, 8)
+                Note("Estimated from signal strength. A body or wall in the way can make a device look several times farther. Tap a device to find its direction or calibrate it.").padding(.top, 8)
             }
             let shown = ranger.devices.filter { !namedOnly || $0.name != nil }
             switch ranger.status {
@@ -147,7 +147,8 @@ struct BluetoothView: View {
                 }
                 .buttonStyle(.plain)
                 if selected == d.id {
-                    Note("Hold this iPhone one metre from the device with nothing between them, wait ten seconds, then calibrate.")
+                    NavigationLink { FindDeviceView(device: d, surroundings: surroundings) } label: { Label("Find direction", systemImage: "location.north.line") }.buttonStyle(.primary)
+                    Note("To improve distance, hold this iPhone one metre from the device with nothing between them, wait ten seconds, then calibrate.")
                     HStack {
                         Button("Calibrate at 1 m") { ranger.calibrate(d.id, atOneMetre: rssi) }.buttonStyle(.primary).disabled(d.signal.count < 5)
                         if model.isCalibrated { Button("Reset") { ranger.calibrate(d.id, atOneMetre: nil) }.padding(.leading, 8) }
@@ -176,6 +177,12 @@ struct MoreDataView: View {
                        "Take a screenshot of each page.",
                        "While recording, choose Mark, then Read from screenshots. Check the values and save."])
                 Note("The screenshot is read on this iPhone and is not kept by CellScope.").padding(.top, 8)
+            }
+            Panel(title: "Which tower, in one step") {
+                steps(["In Shortcuts, create a shortcut with Take Screenshot, then Get Current Location, then CellScope's Identify Tower from Screenshot. Connect the first two results to it.",
+                       "Assign it to the Action button in Settings.",
+                       "Open Field Test on the page with the cell ID and press the button. If the signal strength is on another page, press it there within 90 seconds."])
+                Note("Experimental. Some iOS versions may not let Take Screenshot run from the Action button. If yours does not, take screenshots yourself and use Identify my tower in Research.").padding(.top, 8)
             }
             Panel(title: "Modem logs, for experts") {
                 Text("Apple offers a Baseband logging profile on its developer site. With it installed, a system diagnosis contains the modem's messages. CellGuard, a free app from TU Darmstadt, reads those files on the phone and lists the cells you used. CellScope is not connected with it.").font(.subheadline)

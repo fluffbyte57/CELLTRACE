@@ -43,6 +43,8 @@ final class LocationMonitor: NSObject {
 
     /// A visible screen needs live position.
     var isDisplayed = false { didSet { if isDisplayed != oldValue { apply() } } }
+    /// Another screen, such as Identify my tower, needs live position.
+    var isNeeded = false { didSet { if isNeeded != oldValue { apply() } } }
     var isRecording = false { didSet { if isRecording != oldValue { apply() } } }
     /// User opt-in: keep a running recording alive while the screen is locked.
     var allowsBackground = false { didSet { if allowsBackground != oldValue { apply() } } }
@@ -57,6 +59,9 @@ final class LocationMonitor: NSObject {
         manager.activityType = .other
         manager.headingFilter = 5
     }
+
+    /// The latest fix, unless it is too old to say where the phone is now.
+    var recentFix: LocationFix? { fix.flatMap { $0.timestamp.timeIntervalSinceNow > -60 ? $0 : nil } }
 
     var isAuthorized: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
 
@@ -78,7 +83,8 @@ final class LocationMonitor: NSObject {
     }
 
     private func apply() {
-        guard isAuthorized, isDisplayed || isRecording else {
+        let isShown = isDisplayed || isNeeded
+        guard isAuthorized, isShown || isRecording else {
             manager.stopUpdatingLocation()
             manager.stopUpdatingHeading()
             isRunning = false
@@ -92,7 +98,7 @@ final class LocationMonitor: NSObject {
         manager.allowsBackgroundLocationUpdates = isRecording && allowsBackground && modes.contains("location")
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
-        if isDisplayed, CLLocationManager.headingAvailable() { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+        if isShown, CLLocationManager.headingAvailable() { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
         isRunning = true
     }
 

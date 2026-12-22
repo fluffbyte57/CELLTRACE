@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 struct OverviewView: View {
@@ -188,39 +187,17 @@ struct MarkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
     @State private var reading = FieldTestReading()
-    @State private var photos: [PhotosPickerItem] = []
-    @State private var scanMessage: String?
-    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Note") { TextField("Optional", text: $note, axis: .vertical) }
                 Section {
-                    PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .screenshots) { Label("Read from screenshots", systemImage: "text.viewfinder") }
-                        .disabled(scanning)
-                    if scanning { ProgressView() }
-                    if let scanMessage { Text(scanMessage).font(.footnote).foregroundStyle(Theme.secondary) }
-                    field("Cell ID", $reading.cellID)
-                    field("TAC", $reading.areaCode)
-                    field("PCI", $reading.pci)
-                    field("ARFCN", $reading.arfcn)
-                    field("RSRP, dBm", $reading.rsrp)
-                    field("RSRQ, dB", $reading.rsrq)
-                    field("SINR, dB", $reading.sinr)
-                    LabeledContent("Band") {
-                        TextField("such as B66 or n77", text: Binding(get: { reading.band ?? "" }, set: { reading.band = $0.isEmpty ? nil : $0 }))
-                            .autocorrectionDisabled().multilineTextAlignment(.trailing)
-                    }
-                    if let id = reading.cellID, let s = FieldTestReading.splitLTE(cellID: id) {
-                        Text("If this is an LTE cell: eNodeB \(String(s.eNodeB)), sector \(s.sector)").font(.footnote).foregroundStyle(Theme.secondary)
-                    }
-                    ForEach(reading.problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(Theme.critical) }
+                    FieldTestEntry(reading: $reading)
                 } header: { Text("Field Test values") } footer: {
                     Text("Apps cannot read these. Dial *3001#12345# in Phone to open Apple's Field Test screen, then type what it shows or take screenshots and read them here. Check every value: text recognition makes mistakes. They are stored as user-entered, and the screenshots are not kept.")
                 }
             }
-            .onChange(of: photos) { _, new in if !new.isEmpty { Task { await scan(new) } } }
             .navigationTitle("Mark observation").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -232,37 +209,6 @@ struct MarkSheet: View {
                     .disabled(!reading.problems.isEmpty || logger.state == .idle)
                 }
             }
-        }
-    }
-
-    private func scan(_ items: [PhotosPickerItem]) async {
-        scanning = true
-        defer { scanning = false; photos = [] }
-        var found = FieldTestReading(), failed = 0
-        for item in items {
-            do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { failed += 1; continue }
-                found.fill(from: try await FieldTestScanner.read(data))
-            } catch { failed += 1 }
-        }
-        if found.isEmpty { scanMessage = failed > 0 ? "The screenshot could not be opened." : "No known Field Test values were found. Type them in instead." }
-        else {
-            // A new scan replaces older values, but keeps anything it did not find.
-            found.fill(from: reading)
-            reading = found
-            scanMessage = failed > 0 ? "Some screenshots could not be opened. Check the values below." : "Check the values below against your screenshots."
-        }
-    }
-
-    private func field(_ label: String, _ value: Binding<Int?>) -> some View {
-        LabeledContent(label) {
-            TextField("–", value: value, format: .number.grouping(.never)).keyboardType(.numberPad).multilineTextAlignment(.trailing)
-        }
-    }
-
-    private func field(_ label: String, _ value: Binding<Double?>) -> some View {
-        LabeledContent(label) {
-            TextField("–", value: value, format: .number.grouping(.never)).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing)
         }
     }
 }

@@ -12,7 +12,7 @@ There is no backend, account, API key, analytics or third-party code. Every valu
 | **Cellular** | Each service entry, network path, link quality, daily signal-bar histogram, carrier evidence, change log, API availability |
 | **Map** | Live position and accuracy radius, trail, observation markers, imported towers |
 | **Observations** | Sessions, history, charts, CSV and JSON export, delete |
-| **Research** | Position solver, distance from signal strength, distance to another iPhone, Bluetooth distance, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
+| **Research** | Position solver, distance from signal strength, distance to another iPhone, Bluetooth distance and direction, tower identification, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
 
 Two real radio-condition sources are used that are easy to miss: `nw_path_get_link_quality` (iOS 26+, live and coarse) and MetricKit's `MXCellularConditionMetric` (daily time at each signal-bar level).
 
@@ -121,14 +121,14 @@ A rented Mac runs Xcode well, but your iPhone's USB port is on your desk, not in
 CellScope/
   App/         Entry point, service ownership, tabs
   Models/      Snapshot, observation record, SwiftData models, API catalogue
-  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, PhoneRanger, FieldTestScanner, Shortcuts action
-  Research/    TriangulationEngine, TowerDatasetImporter, DistanceModels, FieldTestParser, solver state
+  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, DirectionFinder, PhoneRanger, FieldTestScanner, TowerIdentity, Shortcuts actions
+  Research/    TriangulationEngine, TowerDatasetImporter, DistanceModels, DirectionLocator, TowerIdentifier, FieldTestParser, solver state
   Views/       SwiftUI screens
 Config/        Info.plist
 Tests/         Core tests, run with `swift test`
 ```
 
-Frameworks: SwiftUI, CoreTelephony, CoreLocation, MapKit, Network, SwiftData, Charts, MetricKit, CoreBluetooth, NearbyInteraction, MultipeerConnectivity, Vision, AppIntents.
+Frameworks: SwiftUI, CoreTelephony, CoreLocation, MapKit, Network, SwiftData, Charts, MetricKit, CoreBluetooth, NearbyInteraction, MultipeerConnectivity, ARKit, Vision, AppIntents.
 
 **Sampling.** Nothing is polled. An observation is written when the network changes (immediately), when you move farther than both the chosen distance and the GPS error, when you mark one, or after a quiet interval (60 s by default). GPS runs only while Overview or Map is visible, or while recording.
 
@@ -144,7 +144,7 @@ Locating a phone from towers, or a tower from a phone, needs three things at onc
 
 What an app does get is "LTE" or "5G", which is true of every such cell. Signal strength does not fix this either: it depends on transmit power, antenna direction, terrain and buildings, so one reading fits many distances.
 
-The best legitimate alternative: open Apple's Field Test screen by dialling `*3001#12345#`, then type the values into a **Mark** or read them from screenshots. They are stored as user-entered. If the cell ID and area code match an imported tower, CellScope shows the match. That is the only way it links your phone to a tower.
+The best legitimate alternative: open Apple's Field Test screen by dialling `*3001#12345#`, then type the values into a **Mark** or read them from screenshots. They are stored as user-entered. **Identify my tower** then compares them with your tower lists.
 
 ## Getting more data than apps may read
 
@@ -157,6 +157,29 @@ These routes use features Apple gives the phone's owner. The app has step-by-ste
 | Apple's [Baseband logging profile](https://developer.apple.com/bug-reporting/profiles-and-logs/) with [CellGuard](https://cellguard.seemoo.tu-darmstadt.de/docs/install/) | Connected cells from the modem's own messages | Separate app. A manual system diagnosis each time; the profile expires after 21 days |
 
 **Carrier entitlements do not help.** [`com.apple.CommCenter.fine-grained`](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.commcenter.fine-grained) is granted by Apple on request. Its public values cover SIM tokens and eSIM setup, not signal or cell data. The private values used by Apple's own apps are not available to developer accounts, and CellScope does not use private APIs.
+
+## Identifying a tower
+
+**Research > Identify my tower** takes a cell ID read in Field Test and looks for evidence, strongest first:
+
+1. **A link you made.** Tell CellScope once which tower a cell belongs to, and it recognises every LTE sector of that site afterwards. This is how FCC site lists become useful, because they contain addresses but no cell IDs.
+2. **The exact cell ID** in an imported list.
+3. **Another sector of the same LTE site.** The first 20 bits of an LTE cell ID are the site number (eNodeB).
+4. **Probably the same 5G site.** 5G site numbers are 22 to 32 bits long and each carrier chooses, so CellScope assumes 24 and says so.
+
+Without an ID match, it can use **signal pattern**. Record the cell ID and RSRP at five or more places spread over at least 250 m, and it scores each listed tower by how well distance explains the signal. "Not in your list" always competes too. In 60 simulated drives with 25 readings each, it claimed more than 70% certainty 31 times and was right 28 times. In the other three, the real tower was not in the list. The median error of its own position estimate was about 560 m. Real terrain and directional antennas will make this worse.
+
+The nearest tower is never given as the answer. Enter your network code (Verizon is usually 311-480), since cell IDs repeat between carriers.
+
+**Where to get cell IDs.** No public list links Verizon cell IDs to addresses. [OpenCelliD](https://opencellid.org) is free with an account and lists cells by network, area and cell ID. Its positions are estimated from where phones heard each cell. Download the file for your country code, extract it, then import it in Tower library with **Import only this network** switched on.
+
+**One-step shortcut (experimental).** Take Screenshot, then Get Current Location, then **Identify Tower from Screenshot**, assigned to the Action button. Not yet tested on a real iPhone.
+
+## Bluetooth direction
+
+Bluetooth gives iPhone apps no angle, so this is an estimate and not Find My's Precision Finding, which uses Ultra Wideband hardware in the item. As you turn, your body weakens signals from behind. As you walk, the signal follows distance. CellScope combines both with ARKit's motion tracking and scores a map of possible positions, similar to [published research](https://chendy.tech/static/assets/files/LocBLE_conext.pdf) that located beacons to within 1 to 2 m.
+
+In 300 simulated rooms with reflections, a full turn and an L-shaped walk gave a median direction error of 11° to 15° and a distance error of 2.1 m. Those rooms are simpler than real ones. It suits devices that stay still, within about 10 m, and that are advertising: many stop while connected or asleep. For another iPhone running CellScope, **iPhone distance** is far more accurate.
 
 ## Distance estimates
 
@@ -201,7 +224,8 @@ To copy files over USB from Windows, use the **Apple Devices** app: select the i
 |---|---|---|
 | Location, while using | Pairs readings with positions and draws the trail | Observations are recorded without coordinates |
 | Precise location | Useful accuracy | Positions may be kilometres out |
-| Bluetooth | Bluetooth distance screen only; asked when you open it | That screen stays empty |
+| Bluetooth | Bluetooth finder only; asked when you open it | That screen stays empty |
+| Camera | Find direction only, to track movement; asked when you open it | Bluetooth distance still works |
 | Local network, Nearby Interactions | iPhone distance screen only | The two phones cannot find or measure each other |
 
 Choosing screenshots needs no permission: iOS passes over only the ones you pick.
@@ -212,6 +236,7 @@ Choosing screenshots needs no permission: iOS passes over only the ones you pick
 
 - Observations, towers and settings are stored only on the iPhone. The database is excluded from iCloud and computer backups.
 - Bluetooth devices are listed only while that screen is open and are not saved, except calibrations you make.
+- Find direction uses the camera to track movement. Pictures are not shown, saved or sent.
 - Screenshots are read on the phone and not kept.
 - A phone number you type is held in the Keychain for this device only, and is never exported.
 - CellScope contacts no servers of its own. The iPhone distance screen connects directly to another nearby iPhone, encrypted, only while it is open and after both sides agree. **Apple's MapKit does**: showing a map downloads tiles from Apple for the area on screen, so Apple can infer that area. Avoid the Map tab and the solver if that matters to you.

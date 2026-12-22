@@ -22,6 +22,8 @@ let package = Package(
                 "Research/TowerDatasetImporter.swift",
                 "Research/DistanceModels.swift",
                 "Research/FieldTestParser.swift",
+                "Research/DirectionLocator.swift",
+                "Research/TowerIdentifier.swift",
             ]
         ),
         .testTarget(name: "CellScopeCoreTests", dependencies: ["CellScopeCore"]),

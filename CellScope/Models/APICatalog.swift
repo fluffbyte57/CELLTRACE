@@ -30,6 +30,8 @@ struct APICapability: Identifiable {
                   detail: "Time spent at each bar level over the past day. Delivered at most once every 24 hours, with no location or live value."),
             .init(name: "Signal bars, live", access: .viaShortcuts, source: "Shortcuts: Get Network Details",
                   detail: "Your own shortcut can read bars, carrier name, country code and roaming, and pass them to CellScope. Bars only, not dBm."),
+            .init(name: "Phone movement and orientation", access: .available, source: "ARKit world tracking",
+                  detail: "Used with Bluetooth strength to estimate direction, because Bluetooth gives apps no angle. Uses the camera; no picture is kept."),
             .init(name: "Bluetooth signal strength", access: .available, source: "CBCentralManager",
                   detail: "RSSI of advertising devices, used for a rough distance. iOS 27 adds Channel Sounding, a true distance measurement, for iPhone 17 and later with a compatible paired accessory. CellScope does not use it yet."),
             .init(name: "Distance to another iPhone", access: .available, source: "Nearby Interaction (iPhone 11+, not SE or e models)",

@@ -21,6 +21,8 @@ final class BluetoothRanger: NSObject {
     private(set) var devices: [Device] = []
     private(set) var calibrations: [String: Double]
 
+    /// Every raw reading, for direction finding.
+    @ObservationIgnored var onSignal: ((UUID, Double) -> Void)?
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var heard: [UUID: Device] = [:]
     @ObservationIgnored private var refresh: Task<Void, Never>?
@@ -88,6 +90,7 @@ final class BluetoothRanger: NSObject {
         d.signal.add(rssi)
         d.lastSeen = .now
         heard[id] = d
+        onSignal?(id, rssi)
     }
 }
 

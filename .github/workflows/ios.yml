@@ -70,6 +70,9 @@ jobs:
           shot 12-bluetooth 5 -startTab research -page bluetooth
           shot 13-more 5 -startTab research -page more
           shot 14-phone 6 -startTab research -page phone
+          # A labelled example, inserted straight into the store, exercises ID matching and the signal pattern.
+          shot 15-identify 14 -startTab research -page identify -example YES
+          shot 16-find 5 -startTab research -page find
           db=$(xcrun simctl get_app_container $id $bundle data)/Library/Application\ Support/CellScope/observations.store
           sqlite3 "$db" "select ZTRIGGERRAW, count(*) from ZNETWORKOBSERVATION group by 1; select ZNAME, ZWASINTERRUPTED from ZRECORDINGSESSION;"
       - uses: actions/upload-artifact@v4

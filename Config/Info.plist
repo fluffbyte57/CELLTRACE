@@ -10,7 +10,9 @@
 		<string>Precise positions let CellScope match each network reading to the spot where it was taken.</string>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>CellScope estimates how far away nearby Bluetooth devices are from their signal strength. The list stays on this iPhone and is not saved.</string>
+	<string>CellScope estimates how far away nearby Bluetooth devices are, and in which direction, from their signal strength. The list stays on this iPhone and is not saved.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>CellScope uses the camera to track how the iPhone moves while you look for a Bluetooth device. No picture is saved or sent.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
 	<string>CellScope measures the distance to another iPhone after its owner accepts. Nothing is saved.</string>
 	<key>NSLocalNetworkUsageDescription</key>

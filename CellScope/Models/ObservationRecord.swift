@@ -40,6 +40,12 @@ struct FieldTestReading: Codable, Hashable, Sendable {
         rsrp = rsrp ?? o.rsrp; rsrq = rsrq ?? o.rsrq; sinr = sinr ?? o.sinr; band = band ?? o.band
     }
 
+    /// False when two pages plainly show different cells.
+    func canBeSameCell(as o: FieldTestReading) -> Bool {
+        func agree<T: Equatable>(_ a: T?, _ b: T?) -> Bool { a == nil || b == nil || a == b }
+        return agree(cellID, o.cellID) && agree(pci, o.pci) && agree(arfcn, o.arfcn) && agree(band, o.band)
+    }
+
     /// 3GPP reporting ranges; anything outside is almost certainly a typing mistake.
     var problems: [String] {
         var p: [String] = []

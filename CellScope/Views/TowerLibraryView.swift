@@ -8,6 +8,8 @@ struct TowerLibraryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \ReferenceTower.addedAt, order: .reverse) private var towers: [ReferenceTower]
     @State private var radiusKM = 25.0
+    @AppStorage(Preferences.networkKey) private var networkText = ""
+    @AppStorage("importsOwnNetworkOnly") private var ownNetworkOnly = false
     @State private var picksFile = false
     @State private var importing = false
     @State private var message: String?
@@ -25,6 +27,8 @@ struct TowerLibraryView: View {
                     if location.fix != nil { ForEach([5.0, 10, 25, 50, 100], id: \.self) { Text("Within \(Int($0)) km of you").tag($0) } }
                     Text("Whole file").tag(0.0)
                 }
+                NetworkField(text: $networkText)
+                if NetworkCode(networkText) != nil { Toggle("Import only this network", isOn: $ownNetworkOnly) }
                 Button { picksFile = true } label: { HStack { Label("Import CSV", systemImage: "square.and.arrow.down"); if importing { Spacer(); ProgressView() } } }.disabled(importing)
                 Button { addsTower = true } label: { Label("Add a tower by hand", systemImage: "plus") }
                 if let message { Note(message) }
@@ -78,16 +82,17 @@ struct TowerLibraryView: View {
         importing = true
         defer { importing = false }
         let area = radiusKM > 0 ? location.fix.map { TowerDatasetImporter.Area(center: $0.point, radius: radiusKM * 1000) } : nil
-        let name = url.lastPathComponent
+        let name = url.lastPathComponent, network = ownNetworkOnly ? NetworkCode(networkText) : nil
         do {
             let r = try await Task.detached(priority: .userInitiated) {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try TowerDatasetImporter.load(url: url, area: area)
+                return try TowerDatasetImporter.load(url: url, area: area, network: network)
             }.value
             try await Store.insert(r.towers, source: name, in: context.container)
             var parts = ["Imported \(r.towers.count.formatted()) towers from \(r.rowsRead.formatted()) rows."]
             if r.rowsOutsideArea > 0 { parts.append("\(r.rowsOutsideArea.formatted()) were outside the area.") }
+            if r.rowsOtherNetwork > 0 { parts.append("\(r.rowsOtherNetwork.formatted()) were other networks.") }
             if r.rowsInvalid > 0 { parts.append("\(r.rowsInvalid.formatted()) had no usable coordinates.") }
             if r.truncated { parts.append("Stopped at the 5,000 limit, so this is incomplete. Choose a smaller area for full coverage.") }
             message = parts.joined(separator: " ")

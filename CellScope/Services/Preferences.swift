@@ -8,6 +8,10 @@ enum Preferences {
     static let carrierLabelKey = "carrierLabel"
     static var carrierLabel: String? { defaults.string(forKey: carrierLabelKey) }
 
+    /// The user's network, such as 311-480 for Verizon. iOS withholds this, so it is typed in.
+    static let networkKey = "networkCode"
+    static var network: NetworkCode? { defaults.string(forKey: networkKey).flatMap(NetworkCode.init) }
+
     static var recordsInBackground: Bool {
         get { defaults.bool(forKey: "recordsInBackground") }
         set { defaults.set(newValue, forKey: "recordsInBackground") }

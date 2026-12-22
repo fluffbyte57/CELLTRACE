@@ -1,0 +1,155 @@
+import XCTest
+@testable import CellScopeCore
+
+final class DirectionTests: XCTestCase {
+    /// A simulated room: unknown device strength, unknown decay, a body that blocks, and reflections that
+    /// stay put, so nearby readings share the same error as they do in real rooms.
+    private func trial(_ seed: UInt64, walks: Bool) -> (error: Double, estimate: DirectionLocator.Estimate, truth: Double) {
+        var rng = SplitMix64(state: seed)
+        let angle = Double.random(in: 0..<2 * .pi, using: &rng), range = Double.random(in: 2...10, using: &rng)
+        let device = (x: range * sin(angle), y: range * cos(angle))
+        let power = -59 + 6 * rng.gaussian(), decay = Double.random(in: 1.9...3, using: &rng), body = Double.random(in: 5...14, using: &rng)
+        let waves = (0..<12).map { _ in (kx: 2.5 * rng.gaussian(), ky: 2.5 * rng.gaussian(), phase: Double.random(in: 0..<2 * .pi, using: &rng)) }
+        var poses = (0..<36).map { DirectionLocator.Pose(x: 0, y: 0, heading: Double($0) / 36 * 2 * .pi) }
+        if walks {
+            poses += (1...12).map { .init(x: 0, y: Double($0) * 0.3, heading: 0) }
+            poses += (1...12).map { .init(x: Double($0) * 0.3, y: 3.6, heading: .pi / 2) }
+        }
+        var locator = DirectionLocator(model: BluetoothDistance())
+        for p in poses {
+            let dx = device.x - p.x, dy = device.y - p.y, d = max(0.5, hypot(dx, dy))
+            let facing = (dx * sin(p.heading) + dy * cos(p.heading)) / d
+            var echo = 0.0
+            for w in waves { echo += sin(w.kx * p.x + w.ky * p.y + w.phase) }
+            let direct: Double = power - 10 * decay * log10(d) - body * (1 - facing) / 2
+            locator.add(rssi: direct + 4 * echo / 2.45 + 3 * rng.gaussian(), at: p)
+        }
+        let end = poses[poses.count - 1], e = locator.estimate(from: end)!
+        let truth = atan2(device.x - end.x, device.y - end.y) - end.heading
+        return (abs(remainder(e.bearing - truth, 2 * .pi)) * 180 / .pi, e, hypot(device.x - end.x, device.y - end.y))
+    }
+
+    func testDirectionInSimulatedRooms() {
+        let walked = (0..<60).map { trial(UInt64($0) + 1, walks: true) }
+        let turned = (0..<60).map { trial(UInt64($0) + 1, walks: false) }
+        func median(_ v: [Double]) -> Double { v.sorted()[v.count / 2] }
+        let good = walked.filter { $0.estimate.quality == .good }
+        let distance = median(walked.map { abs($0.estimate.distance - $0.truth) })
+        print("DIRECTION median error: turn \(median(turned.map(\.error)).rounded()), turn+walk \(median(walked.map(\.error)).rounded()) degrees;",
+              "good \(good.count)/60 within 45: \(good.filter { $0.error < 45 }.count); distance error \(distance)")
+        XCTAssertLessThan(median(turned.map(\.error)), 35)
+        XCTAssertLessThan(median(walked.map(\.error)), 25)
+        XCTAssertGreaterThan(Double(good.filter { $0.error < 45 }.count) / Double(max(1, good.count)), 0.85)
+        XCTAssertLessThan(distance, 2.5)
+    }
+
+    func testNoFalseConfidence() {
+        var locator = DirectionLocator(model: BluetoothDistance())
+        let here = DirectionLocator.Pose(x: 0, y: 0, heading: 1)
+        XCTAssertNil(locator.estimate(from: here))
+        // Standing still and facing one way says little about direction.
+        for _ in 0..<40 { locator.add(rssi: -70, at: here) }
+        XCTAssertNotEqual(locator.estimate(from: here)?.quality, .good)
+        XCTAssertEqual(locator.turnCoverage, 1 / 12, accuracy: 1e-9)
+        XCTAssertEqual(locator.sidewaysSpread, 0, accuracy: 1e-6)
+    }
+
+    func testArrowTurnsWithThePhone() throws {
+        var locator = DirectionLocator(model: BluetoothDistance())
+        for i in 0..<36 {
+            let h = Double(i) / 36 * 2 * .pi
+            locator.add(rssi: -72 - 10 * (1 - cos(h - .pi / 2)) / 2, at: .init(x: 0, y: 0, heading: h))
+        }
+        let north = try XCTUnwrap(locator.estimate(from: .init(x: 0, y: 0, heading: 0)))
+        let east = try XCTUnwrap(locator.estimate(from: .init(x: 0, y: 0, heading: .pi / 2)))
+        XCTAssertEqual(north.bearing, .pi / 2, accuracy: 0.15)
+        XCTAssertEqual(east.bearing, 0, accuracy: 0.15)
+    }
+}
+
+final class TowerIdentityTests: XCTestCase {
+    private let phone = GeoPoint(latitude: 41.5, longitude: -99.9)
+    private let network = NetworkCode(mcc: 1, mnc: 1)
+    private func tower(_ cell: Int?, _ lat: Double, mnc: Int? = 1, tac: Int? = 100, radio: String? = "LTE", name: String? = nil) -> TowerRecord {
+        TowerRecord(name: name, position: .init(latitude: lat, longitude: -99.9), radio: radio, mcc: mnc == nil ? nil : 1, mnc: mnc, areaCode: tac, cellID: cell)
+    }
+
+    func testNetworkCodes() {
+        XCTAssertEqual(NetworkCode("311-480"), NetworkCode(mcc: 311, mnc: 480))
+        XCTAssertEqual(NetworkCode("311480"), NetworkCode(mcc: 311, mnc: 480))
+        XCTAssertNil(NetworkCode("Verizon"))
+        XCTAssertNil(NetworkCode("480"))
+    }
+
+    func testImportKeepsOnlyChosenNetwork() throws {
+        let csv = "radio,mcc,net,area,cell,lat,lon\nLTE,1,1,7,257,41.5,-99.9\nLTE,1,2,7,258,41.5,-99.9\nLTE,,,7,259,41.5,-99.9"
+        let r = try TowerDatasetImporter.parse(csv, network: network)
+        XCTAssertEqual(r.towers.compactMap(\.cellID), [257, 259])
+        XCTAssertEqual(r.rowsOtherNetwork, 1)
+    }
+
+    func testMatching() throws {
+        let reading = FieldTestReading(cellID: 103315 << 8 | 1, areaCode: 100)
+        func match(_ t: [TowerRecord], taught: [TowerRecord] = []) -> TowerIdentifier.Match? {
+            TowerIdentifier.match(reading, network: network, near: phone, in: t.map { ($0, false) } + taught.map { ($0, true) })
+        }
+        XCTAssertNil(match([tower(103316 << 8 | 1, 41.51), tower(nil, 41.5)]))
+        XCTAssertEqual(match([tower(103315 << 8 | 1, 41.51)])?.evidence, .exactCell)
+        // A different sector still names the site, and sectors are averaged.
+        let site = try XCTUnwrap(match([tower(103315 << 8 | 2, 41.51), tower(103315 << 8 | 3, 41.52)]))
+        XCTAssertEqual(site.evidence, .sameSite)
+        XCTAssertEqual(site.position.latitude, 41.515, accuracy: 1e-6)
+        XCTAssertGreaterThan(site.disagreement, 500)
+        // Same number on another carrier, or far away, is not a match.
+        XCTAssertNil(match([tower(103315 << 8 | 1, 41.51, mnc: 2)]))
+        XCTAssertNil(match([tower(103315 << 8 | 1, 45)]))
+        XCTAssertEqual(match([tower(103315 << 8 | 1, 41.51, mnc: nil)])?.networkUnknown, true)
+        XCTAssertEqual(match([tower(103315 << 8 | 1, 41.51, tac: 7)])?.areaDiffers, true)
+        XCTAssertEqual(match([tower(103315 << 8 | 1, 41.51)], taught: [tower(103315 << 8 | 9, 41.6, name: "Mine")])?.name, "Mine")
+    }
+
+    func testNRSitesAreLessCertain() {
+        let nci = 1_234_567 << 12 | 5
+        let r = FieldTestReading(cellID: nci, band: "n77")
+        XCTAssertEqual(TowerIdentifier.match(r, network: nil, near: phone, in: [(tower(nci + 1, 41.51, radio: "NR"), false)])?.evidence, .likelySite)
+        XCTAssertEqual(TowerIdentifier.match(r, network: nil, near: phone, in: [(tower(nci, 41.51, radio: "NR"), false)])?.evidence, .exactCell)
+        XCTAssertNil(SiteID(cellID: 1234, radio: "GSM"))
+        XCTAssertEqual(SiteID(cellID: 26448641)?.number, 103315)
+    }
+
+    /// Drives past simulated towers with 8 dB shadowing and checks that stated probabilities hold up.
+    func testSignalPatternIsCalibrated() throws {
+        var confident = 0, right = 0, falseClaims = 0, misses: [Double] = []
+        let frame = LocalFrame(origin: phone), trials = 60
+        for seed in 0..<trials {
+            var rng = SplitMix64(state: UInt64(seed) + 7)
+            func place(_ r: Double) -> (x: Double, y: Double) { (Double.random(in: -r...r, using: &rng), Double.random(in: -r...r, using: &rng)) }
+            var towers = (0..<12).map { _ in place(3500) }
+            let serving = place(1800), isListed = seed % 3 != 0
+            if isListed { towers[0] = serving }
+            let decay = Double.random(in: 2.8...3.7, using: &rng), level = -11 + 7 * rng.gaussian()
+            var readings: [SignalPattern.Reading] = []
+            for _ in 0..<25 {
+                let p = place(1500), d = max(30, hypot(p.x - serving.x, p.y - serving.y))
+                let rsrp: Double = level - 10 * decay * log10(d) + 8 * rng.gaussian()
+                readings.append(SignalPattern.Reading(position: frame.toGeo(x: p.x, y: p.y), rsrp: rsrp, cellID: 1))
+            }
+            let r = try SignalPattern.analyse(readings, candidates: towers.map { frame.toGeo(x: $0.x, y: $0.y) })
+            XCTAssertEqual(r.candidates.reduce(r.unlisted, +), 1, accuracy: 1e-6)
+            misses.append(r.estimate.distance(to: frame.toGeo(x: serving.x, y: serving.y)))
+            if let best = r.candidates.max(), best > 0.7 {
+                confident += 1
+                if isListed, r.candidates[0] == best { right += 1 } else if !isListed { falseClaims += 1 }
+            }
+        }
+        print("PATTERN confident \(confident)/\(trials), right \(right), unlisted but claimed \(falseClaims), median position error \(misses.sorted()[trials / 2].rounded()) m")
+        XCTAssertGreaterThan(confident, 10)
+        XCTAssertGreaterThan(Double(right) / Double(confident), 0.75)
+        XCTAssertLessThan(misses.sorted()[trials / 2], 600)
+    }
+
+    func testSignalPatternNeedsSpread() {
+        let one = SignalPattern.Reading(position: phone, rsrp: -90, cellID: 1)
+        XCTAssertThrowsError(try SignalPattern.analyse(Array(repeating: one, count: 50), candidates: [])) { XCTAssertEqual($0 as? SignalPattern.Problem, .tooFewPlaces(1)) }
+    }
+}

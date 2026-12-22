@@ -220,7 +220,7 @@ private struct SessionCharts: View {
 struct ObservationDetailView: View {
     let record: ObservationRecord
     @Environment(\.modelContext) private var context
-    @State private var matches: [ReferenceTower] = []
+    @State private var identity: TowerIdentity?
 
     var body: some View {
         Screen(title: record.trigger.title) {
@@ -275,7 +275,7 @@ struct ObservationDetailView: View {
             if let f = record.fieldTest { fieldTest(f) }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear(perform: findMatches)
+        .task { await identify() }
     }
 
     private func fieldTest(_ f: FieldTestReading) -> some View {
@@ -288,21 +288,17 @@ struct ObservationDetailView: View {
             if let id = f.cellID, let s = FieldTestReading.splitLTE(cellID: id) {
                 FieldRow("If LTE", .value("eNodeB \(String(s.eNodeB)), sector \(s.sector)", .derived))
             }
-            if !matches.isEmpty {
+            if let identity {
                 Hairline().padding(.vertical, 6)
-                Text("Matches in your imported towers").font(.subheadline.weight(.medium))
-                ForEach(matches) { t in Note("\(t.title): \(t.summary). From \(t.source).").padding(.top, 4) }
-                Note("Same cell ID and area code as you entered. Check that the network code is yours too: these numbers repeat between carriers.").padding(.top, 6)
+                VStack(alignment: .leading, spacing: 12) { TowerIdentityResult(identity: identity, phone: record.point) }
             }
         }
     }
 
     /// A link between the phone and a listed tower is claimed only when identifiers the user read
     /// from Field Test match the dataset. Proximity alone is never treated as evidence.
-    private func findMatches() {
-        guard let cell = record.fieldTest?.cellID, let area = record.fieldTest?.areaCode else { return }
-        var d = FetchDescriptor<ReferenceTower>(predicate: #Predicate<ReferenceTower> { $0.cellID == cell && $0.areaCode == area })
-        d.fetchLimit = 5
-        matches = (try? context.fetch(d)) ?? []
+    private func identify() async {
+        guard let f = record.fieldTest, f.cellID != nil else { return }
+        identity = await TowerIdentity.resolve(f, phone: record.point, network: Preferences.network, in: context.container)
     }
 }

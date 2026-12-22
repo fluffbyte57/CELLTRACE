@@ -21,6 +21,7 @@ struct TowerImportResult: Sendable {
     var rowsRead = 0
     var rowsInvalid = 0
     var rowsOutsideArea = 0
+    var rowsOtherNetwork = 0
     /// True when the limit was hit and later rows were not read.
     var truncated = false
 }
@@ -63,10 +64,10 @@ enum TowerDatasetImporter {
         "signal": ["averagesignal", "signal", "rsrp"],
     ]
 
-    static func load(url: URL, area: Area?, limit: Int = 5000) throws -> TowerImportResult {
+    static func load(url: URL, area: Area?, network: NetworkCode? = nil, limit: Int = 5000) throws -> TowerImportResult {
         guard let handle = try? FileHandle(forReadingFrom: url) else { throw Failure.unreadable }
         defer { try? handle.close() }
-        var parser = Parser(area: area, limit: limit)
+        var parser = Parser(area: area, network: network, limit: limit)
         var carry = Data(), first = true
         while !parser.isFull, let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
             if first, chunk.starts(with: [0x1F, 0x8B]) || chunk.starts(with: [0x50, 0x4B]) { throw Failure.compressed }
@@ -81,21 +82,23 @@ enum TowerDatasetImporter {
         return try parser.finish()
     }
 
-    static func parse(_ text: String, area: Area? = nil, limit: Int = 5000) throws -> TowerImportResult {
-        var parser = Parser(area: area, limit: limit)
+    static func parse(_ text: String, area: Area? = nil, network: NetworkCode? = nil, limit: Int = 5000) throws -> TowerImportResult {
+        var parser = Parser(area: area, network: network, limit: limit)
         for line in text.split(whereSeparator: \.isNewline) { try parser.consume(String(line)) }
         return try parser.finish()
     }
 
     private struct Parser {
         let area: Area?
+        let network: NetworkCode?
         let limit: Int
         var result = TowerImportResult()
         var columns: [String: Int]?
         var isFull: Bool { result.truncated }
 
-        init(area: Area?, limit: Int) {
+        init(area: Area?, network: NetworkCode?, limit: Int) {
             self.area = area
+            self.network = network
             self.limit = limit
         }
 
@@ -122,6 +125,8 @@ enum TowerDatasetImporter {
             let point = GeoPoint(latitude: lat, longitude: lon)
             guard point.isValid, !(lat == 0 && lon == 0) else { result.rowsInvalid += 1; return }
             if let area, area.center.distance(to: point) > area.radius { result.rowsOutsideArea += 1; return }
+            // Rows that do not name a network are kept: they may still be the user's.
+            if let network, let mcc = int("mcc"), let mnc = int("net"), NetworkCode(mcc: mcc, mnc: mnc) != network { result.rowsOtherNetwork += 1; return }
             guard result.towers.count < limit else { result.truncated = true; return }
 
             result.towers.append(TowerRecord(
