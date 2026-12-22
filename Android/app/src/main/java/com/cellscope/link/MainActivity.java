@@ -49,14 +49,32 @@ public class MainActivity extends Activity {
         texts.setText("Text my iPhone when cellular connects");
         texts.setChecked(Settings.texts(this));
         page.addView(texts);
+        Switch root = new Switch(this);
+        root.setText("Use root for logs and more details");
+        root.setChecked(Settings.root(this));
+        root.setOnCheckedChangeListener((v, on) -> {
+            Settings.setRoot(this, on);
+            // Asking now lets the owner grant it while looking at the screen.
+            if (on) new Thread(() -> {
+                boolean works = Shell.root(this, 30_000, "id") != null;
+                main.post(() -> toast(works ? "Root works" : "Root was refused or is not available"));
+            }).start();
+        });
+        page.addView(root);
         toggle = button("", v -> toggle());
-        always = button("Keep sharing after a restart", v -> requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 2));
+        always = button("Start sharing when the phone turns on", v -> requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 2));
         battery = button("Keep sharing while the screen is off", v -> startActivity(
                 new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
         button("Show what is shared", v -> show());
         preview = text("", 13);
-        text("While sharing is on, a notification stays visible and your paired iPhone can read this phone's location, cell and Wi-Fi details, "
-                + "make it ring, and find it by Bluetooth. It reads incoming texts only to look for requests from your iPhone's number with the pairing code. "
+        text("While sharing is on, a notification stays visible. Your paired iPhone can then read this phone's location, cells, battery and Wi-Fi, "
+                + "make it ring, and find it by Bluetooth. A short report also goes to it by Bluetooth when it is near, for example after this phone turns on.\n\n"
+                + "On the same Wi-Fi it can also ask for details, such as the model, build, network addresses, Android ID and Wi-Fi networks nearby, and for logs. "
+                + "Without root the logs cover this app only. With root they cover the whole system and can show what other apps were doing, "
+                + "and the details add the serial number, hardware addresses and the apps you installed.\n\n"
+                + "It never reads the IMEI, SIM details, phone number, accounts or passwords, and it removes anything that looks like them from logs. "
+                + "That filter cannot catch everything, so treat logs as private.\n\n"
+                + "It reads incoming texts only to look for requests from your iPhone's number with the pairing code. "
                 + "Nothing goes to a server. Texts go through your carrier. Use it only on a phone you own.", 13);
     }
 
@@ -84,7 +102,7 @@ public class MainActivity extends Activity {
         Settings.save(this, code.getText().toString(), number.getText().toString(), texts.isChecked());
         if (Settings.code(this).length() < 12) { toast("Enter the 12-character code from CellScope > Research > Test phone"); return; }
         List<String> need = new ArrayList<>(List.of(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.READ_PHONE_STATE));
-        if (Build.VERSION.SDK_INT >= 31) need.add(Manifest.permission.BLUETOOTH_ADVERTISE);
+        if (Build.VERSION.SDK_INT >= 31) { need.add(Manifest.permission.BLUETOOTH_ADVERTISE); need.add(Manifest.permission.BLUETOOTH_CONNECT); }
         if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS);
         if (!Settings.number(this).isEmpty()) { need.add(Manifest.permission.SEND_SMS); need.add(Manifest.permission.RECEIVE_SMS); }
         need.removeIf(this::has);
@@ -107,7 +125,7 @@ public class MainActivity extends Activity {
         preview.setText("Reading…");
         String c = Settings.code(this);
         new Thread(() -> {
-            String s = Report.build(this, c.isEmpty() ? "(no code)" : c, "preview", false, 8000);
+            String s = Report.build(this, c.isEmpty() ? "(no code)" : c, "preview", Report.Size.FULL, 8000);
             main.post(() -> preview.setText(s));
         }).start();
     }

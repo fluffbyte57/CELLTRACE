@@ -13,6 +13,7 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.telephony.CellIdentityLte;
 import android.telephony.CellIdentityNr;
 import android.telephony.CellInfo;
@@ -33,8 +34,12 @@ import java.util.concurrent.atomic.AtomicReference;
 final class Report {
     private static final int NONE = CellInfo.UNAVAILABLE;
 
-    /** Blocks for up to about `wait` plus 5 seconds, so call it off the main thread. */
-    static String build(Context c, String code, String why, boolean forText, long wait) {
+    /** FULL goes over Wi-Fi, SHORT by text or Bluetooth. */
+    enum Size { FULL, SHORT }
+
+    /** Blocks for up to about `wait` plus 2 seconds, so call it off the main thread. */
+    static String build(Context c, String code, String why, Size size, long wait) {
+        long start = SystemClock.elapsedRealtime();
         List<String> lines = new ArrayList<>();
         lines.add("CellScope " + code);
         AtomicReference<List<CellInfo>> cells = new AtomicReference<>();
@@ -49,12 +54,15 @@ final class Report {
         }
         put(lines, "sent", System.currentTimeMillis() / 1000);
         put(lines, "why", why);
-        await(done, 5000);
-        cells(c, cells.get(), lines, forText ? 3 : 12);
+        put(lines, "boots", Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, 0));
+        put(lines, "boot", (System.currentTimeMillis() - SystemClock.elapsedRealtime()) / 1000);
+        put(lines, "sim", sim(c));
+        await(done, Math.max(500, wait + 2000 - (SystemClock.elapsedRealtime() - start)));
+        cells(c, cells.get(), lines, size == Size.SHORT ? 3 : 12);
         battery(c, lines);
-        if (!forText) {
+        if (size == Size.FULL) {
             put(lines, "model", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE);
-            wifi(c, lines);
+            put(lines, "wifi", wifi(c));
         }
         return String.join("\n", lines);
     }
@@ -138,6 +146,11 @@ final class Report {
             if (i.isRegistered() && (serving == null || i.getCellConnectionStatus() == CellInfo.CONNECTION_PRIMARY_SERVING)) serving = i;
             if (i instanceof CellInfoNr && i.getCellConnectionStatus() == CellInfo.CONNECTION_SECONDARY_SERVING) hasNR = true;
         }
+        if (serving == null) {
+            // Without a SIM the phone still hears cells. The strongest one that names itself says where the phone is.
+            for (CellInfo i : list) if (named(i) && (serving == null || strength(i) > strength(serving))) serving = i;
+            if (serving != null) put(lines, "svc", "none");
+        }
         if (serving instanceof CellInfoLte) {
             CellIdentityLte id = ((CellInfoLte) serving).getCellIdentity();
             CellSignalStrengthLte s = ((CellInfoLte) serving).getCellSignalStrength();
@@ -184,6 +197,26 @@ final class Report {
         if (near.length() > 0) put(lines, "near", near);
     }
 
+    /** Whether any slot has a working SIM. Nothing on the SIM is read. */
+    private static String sim(Context c) {
+        TelephonyManager t = c.getSystemService(TelephonyManager.class);
+        try {
+            for (int slot = 0; t != null && slot < Math.max(1, t.getActiveModemCount()); slot++) if (t.getSimState(slot) == TelephonyManager.SIM_STATE_READY) return "ready";
+        } catch (RuntimeException e) { Journal.add("SIM state unknown", e); return null; }
+        return "none";
+    }
+
+    private static boolean named(CellInfo i) {
+        if (i instanceof CellInfoLte) { int ci = ((CellInfoLte) i).getCellIdentity().getCi(); return ci != NONE && ci > 0; }
+        if (i instanceof CellInfoNr) { long nci = ((CellIdentityNr) i.getCellIdentity()).getNci(); return nci != CellInfo.UNAVAILABLE_LONG && nci > 0; }
+        return false;
+    }
+
+    private static int strength(CellInfo i) {
+        int s = i instanceof CellInfoLte ? ((CellInfoLte) i).getCellSignalStrength().getRsrp() : ((CellSignalStrengthNr) i.getCellSignalStrength()).getSsRsrp();
+        return s == NONE ? Integer.MIN_VALUE : s;
+    }
+
     private static void number(List<String> lines, String key, int v) { if (v != NONE) put(lines, key, v); }
     private static void network(List<String> lines, String mcc, String mnc) { if (mcc != null && mnc != null) put(lines, "net", mcc + "-" + mnc); }
 
@@ -197,12 +230,12 @@ final class Report {
     }
 
     @SuppressWarnings("deprecation")
-    private static void wifi(Context c, List<String> lines) {
+    static String wifi(Context c) {
         WifiManager m = c.getSystemService(WifiManager.class);
         WifiInfo i = m == null ? null : m.getConnectionInfo();
-        if (i == null || i.getNetworkId() == -1 && WifiManager.UNKNOWN_SSID.equals(i.getSSID())) return;
+        if (i == null || i.getNetworkId() == -1 && WifiManager.UNKNOWN_SSID.equals(i.getSSID())) return null;
         String name = i.getSSID().replaceAll("^\"|\"$", "");
-        put(lines, "wifi", (WifiManager.UNKNOWN_SSID.equals(name) ? "Connected" : name) + ", " + i.getRssi() + " dBm, " + i.getFrequency() + " MHz");
+        return (WifiManager.UNKNOWN_SSID.equals(name) ? "Connected" : name) + ", " + i.getRssi() + " dBm, " + i.getFrequency() + " MHz";
     }
 
     private Report() {}

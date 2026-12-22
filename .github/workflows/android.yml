@@ -23,6 +23,11 @@ jobs:
           ./gradlew --version | grep ^Gradle
           ./gradlew --no-daemon -q assembleDebug assembleRelease
           cp app/build/outputs/apk/release/app-release.apk CellScopeLink.apk
+      - name: Check that private numbers are removed
+        working-directory: Android
+        run: |
+          javac -d redact app/src/main/java/com/cellscope/link/Redact.java test/RedactCheck.java
+          java -cp redact com.cellscope.link.RedactCheck
       - uses: actions/upload-artifact@v4
         with: { name: CellScopeLink, path: Android/CellScopeLink.apk, retention-days: 14 }
       - name: Check on an emulator
@@ -45,7 +50,7 @@ jobs:
           done
           sleep 20
           adb install app/build/outputs/apk/debug/app-debug.apk
-          pip install -q cryptography
+          pip install -q cryptography "bumble[android]"
           python3 test/link_check.py || { adb logcat -d | grep -iE "cellscope|AndroidRuntime" | tail -60; adb exec-out screencap -p > android.png; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()

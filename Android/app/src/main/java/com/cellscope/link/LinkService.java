@@ -7,13 +7,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothManager;
-import android.bluetooth.le.AdvertiseCallback;
-import android.bluetooth.le.AdvertiseData;
-import android.bluetooth.le.AdvertiseSettings;
-import android.bluetooth.le.BluetoothLeAdvertiser;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.location.LocationListener;
@@ -22,6 +19,7 @@ import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
+import android.media.ToneGenerator;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -32,7 +30,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.ParcelUuid;
 import android.os.SystemClock;
 import android.telephony.SmsManager;
 import java.io.DataInputStream;
@@ -54,8 +51,6 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public class LinkService extends Service {
     static final String STOP = "stop", QUIET = "quiet";
-    /** The iPhone app knows this ID, so it can point towards this phone. */
-    static final ParcelUuid BEACON = ParcelUuid.fromString("6B1D3C52-0E5B-4B58-9C0B-5CE11C0FE001");
     private static final long TEXT_GAP = 10 * 60_000, RING_TIME = 60_000;
 
     static LinkService running;
@@ -65,11 +60,14 @@ public class LinkService extends Service {
     private ServerSocket server;
     private NsdManager.RegistrationListener advert;
     private ConnectivityManager.NetworkCallback cellular;
-    private AdvertiseCallback beacon;
     private final LocationListener watching = l -> { };
     private final Runnable idle = this::stopWatching;
+    private final Runnable silence = this::quiet;
     private boolean isWatching;
+    private BluetoothLink bluetooth;
+    private BroadcastReceiver bluetoothChanges;
     private MediaPlayer player;
+    private ToneGenerator tone;
     private int oldVolume = -1;
     private long started, lastText = -TEXT_GAP;
     private String code = "", status = "Sharing with your iPhone";
@@ -87,6 +85,7 @@ public class LinkService extends Service {
             startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         } catch (RuntimeException e) {
             // Android refuses a location service started in the background without "Allow all the time".
+            Journal.add("Could not start", e);
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -96,7 +95,6 @@ public class LinkService extends Service {
         Settings.setActive(this, true);
         work.execute(this::serve);
         watchCellular();
-        startBeacon();
         return START_STICKY;
     }
 
@@ -108,7 +106,8 @@ public class LinkService extends Service {
         try { if (server != null) server.close(); } catch (IOException ignored) { }
         try { if (advert != null) getSystemService(NsdManager.class).unregisterService(advert); } catch (RuntimeException ignored) { }
         try { if (cellular != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(cellular); } catch (RuntimeException ignored) { }
-        try { BluetoothLeAdvertiser a = advertiser(); if (a != null && beacon != null) a.stopAdvertising(beacon); } catch (RuntimeException ignored) { }
+        if (bluetoothChanges != null) unregisterReceiver(bluetoothChanges);
+        if (bluetooth != null) bluetooth.stop();
         work.shutdownNow();
         super.onDestroy();
     }
@@ -120,7 +119,7 @@ public class LinkService extends Service {
         Notification.Builder b = new Notification.Builder(this, "link").setSmallIcon(R.drawable.ic_link).setOngoing(true)
                 .setContentTitle("Location is shared with your iPhone").setContentText(status).setContentIntent(open)
                 .addAction(action("Stop sharing", STOP));
-        if (player != null) b.addAction(action("Stop ringing", QUIET));
+        if (player != null || tone != null) b.addAction(action("Stop ringing", QUIET));
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
@@ -131,6 +130,7 @@ public class LinkService extends Service {
     }
 
     private void say(String s) {
+        Journal.add(s);
         main.post(() -> {
             status = s + " at " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date());
             if (running == this) getSystemService(NotificationManager.class).notify(1, notification());
@@ -142,6 +142,7 @@ public class LinkService extends Service {
     private void serve() {
         try {
             SecretKeySpec key = Secure.key(code);
+            main.post(() -> startBluetooth(key));
             server = new ServerSocket(0);
             NsdServiceInfo info = new NsdServiceInfo();
             info.setServiceName("CellScope " + Build.MODEL);
@@ -159,7 +160,7 @@ public class LinkService extends Service {
                 try { work.execute(() -> answer(s, key)); } catch (RejectedExecutionException e) { s.close(); }
             }
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
-            if (running == this) say("Wi-Fi link stopped");
+            if (running == this) { Journal.add("Wi-Fi link", e); say("Wi-Fi link stopped"); }
         }
     }
 
@@ -176,7 +177,9 @@ public class LinkService extends Service {
             String command = Secure.open(key, ask, Secure.label("ask"), hello);
             String reply;
             switch (command) {
-                case "report": main.post(this::watchPosition); reply = Report.build(this, code, "asked over Wi-Fi", false, 6000); say("Answered your iPhone over Wi-Fi"); break;
+                case "report": main.post(this::watchPosition); reply = Report.build(this, code, "asked over Wi-Fi", Report.Size.FULL, 6000); say("Answered your iPhone over Wi-Fi"); break;
+                case "details": reply = Details.build(this); say("Sent details to your iPhone"); break;
+                case "logs": reply = Details.logs(this); say("Sent logs to your iPhone"); break;
                 case "ring": main.post(this::ring); reply = "ok"; break;
                 case "quiet": main.post(this::quiet); reply = "ok"; break;
                 default: reply = "unknown";
@@ -239,7 +242,7 @@ public class LinkService extends Service {
             work.execute(() -> {
                 try {
                     SmsManager m = Build.VERSION.SDK_INT >= 31 ? getSystemService(SmsManager.class) : SmsManager.getDefault();
-                    String s = Report.build(this, code, why, true, 25_000);
+                    String s = Report.build(this, code, why, Report.Size.SHORT, 25_000);
                     m.sendMultipartTextMessage(number, null, m.divideMessage(s), null, null);
                     say("Texted your iPhone");
                 } catch (RuntimeException e) { say("Could not send the text"); }
@@ -249,46 +252,64 @@ public class LinkService extends Service {
 
     // Finding
 
-    private BluetoothLeAdvertiser advertiser() {
-        BluetoothManager m = getSystemService(BluetoothManager.class);
-        BluetoothAdapter a = m == null ? null : m.getAdapter();
-        return a == null || !a.isEnabled() ? null : a.getBluetoothLeAdvertiser();
-    }
-
-    private void startBeacon() {
-        try {
-            BluetoothLeAdvertiser a = advertiser();
-            if (a == null) return;
-            beacon = new AdvertiseCallback() { };
-            a.startAdvertising(new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-                            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH).setConnectable(false).build(),
-                    new AdvertiseData.Builder().addServiceUuid(BEACON).setIncludeTxPowerLevel(true).build(), beacon);
-        } catch (RuntimeException ignored) { /* Bluetooth is off or not allowed. Everything else still works. */ }
+    private void startBluetooth(SecretKeySpec key) {
+        if (running != this) return;
+        bluetooth = new BluetoothLink(this, key, work, () -> {
+            String s = Report.build(this, code, "asked by Bluetooth", Report.Size.SHORT, 4000);
+            say("Answered your iPhone by Bluetooth");
+            return s;
+        });
+        bluetoothChanges = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                int state = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0);
+                if (state == BluetoothAdapter.STATE_ON) bluetooth.start();
+                if (state == BluetoothAdapter.STATE_TURNING_OFF) bluetooth.stop();
+            }
+        };
+        registerReceiver(bluetoothChanges, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
+        bluetooth.start();
     }
 
     private void ring() {
-        if (player != null) return;
+        if (player != null || tone != null) return;
+        AudioManager audio = getSystemService(AudioManager.class);
         try {
-            AudioManager audio = getSystemService(AudioManager.class);
-            MediaPlayer p = new MediaPlayer();
+            oldVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM);
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
+        } catch (RuntimeException e) { Journal.add("Volume unchanged", e); }
+        MediaPlayer p = new MediaPlayer();
+        try {
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
             p.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
             p.setLooping(true);
             p.prepare();
-            oldVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM);
-            audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
             p.start();
             player = p;
-            main.postDelayed(this::quiet, RING_TIME);
-            say("Ringing for your iPhone");
-        } catch (IOException | RuntimeException e) { say("Could not ring"); }
+        } catch (IOException | RuntimeException e) {
+            p.release();
+            // Before the first unlock the alarm sound may be out of reach, so a plain tone stands in.
+            try {
+                tone = new ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME);
+                tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, (int) RING_TIME);
+            } catch (RuntimeException f) { restoreVolume(); say("Could not ring"); return; }
+        }
+        main.postDelayed(silence, RING_TIME);
+        say("Ringing for your iPhone");
     }
 
     private void quiet() {
-        if (player == null) return;
-        player.release();
+        main.removeCallbacks(silence);
+        if (player == null && tone == null) return;
+        if (player != null) player.release();
+        if (tone != null) tone.release();
         player = null;
-        try { getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, oldVolume, 0); } catch (RuntimeException ignored) { }
+        tone = null;
+        restoreVolume();
         say("Stopped ringing");
+    }
+
+    private void restoreVolume() {
+        try { if (oldVolume >= 0) getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_ALARM, oldVolume, 0); } catch (RuntimeException ignored) { }
+        oldVolume = -1;
     }
 }
