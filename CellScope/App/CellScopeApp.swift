@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UserNotifications
 
 @main
 struct CellScopeApp: App {
@@ -50,6 +51,7 @@ final class AppModel {
     let lab = PositioningLabModel()
     let logger: ObservationLogger
     let testPhone: TestPhone
+    private let presenter = NotificationPresenter()
 
     init() throws {
         container = try Store.makeContainer()
@@ -57,8 +59,14 @@ final class AppModel {
         testPhone = TestPhone(container: container)
         cellular.start()
         signal.start()
+        UNUserNotificationCenter.current().delegate = presenter
         Self.shared = self
     }
+}
+
+/// Without this, iOS hides notifications that arrive while the app is open.
+private final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
 }
 
 /// Launch arguments used by the CI smoke test, such as `-startTab map`. Always nil in release builds.

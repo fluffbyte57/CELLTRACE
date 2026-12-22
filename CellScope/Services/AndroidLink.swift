@@ -61,10 +61,11 @@ final class AndroidLink {
     /// Asks each phone found until one proves that it has the code. Returns nil when none does.
     @discardableResult
     func send(_ command: String) async -> String? {
+        let patience = ["logs", "details"].contains(command) ? 45.0 : 20
         guard let key else { return nil }
         let candidates = good.map { [$0] } ?? endpoints
         for e in candidates {
-            if let text = try? await Self.exchange(e, key: key, command: command) {
+            if let text = try? await Self.exchange(e, key: key, command: command, patience: patience) {
                 guard status != .off else { return nil }
                 (good, status, lastAnswer) = (e, .connected, .now)
                 return text
@@ -75,10 +76,10 @@ final class AndroidLink {
         return nil
     }
 
-    private nonisolated static func exchange(_ endpoint: NWEndpoint, key: SymmetricKey, command: String) async throws -> String {
+    private nonisolated static func exchange(_ endpoint: NWEndpoint, key: SymmetricKey, command: String, patience: Double) async throws -> String {
         let c = NWConnection(to: endpoint, using: .tcp)
         // Cancelling makes any pending read fail, which ends the wait below.
-        let timeout = Task { try await Task.sleep(for: .seconds(20)); c.cancel() }
+        let timeout = Task { try await Task.sleep(for: .seconds(patience)); c.cancel() }
         defer { timeout.cancel(); c.cancel() }
         c.start(queue: .global(qos: .userInitiated))
         let hello = try await read(c, LinkCrypto.hello)

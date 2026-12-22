@@ -94,9 +94,6 @@ final class BluetoothRanger: NSObject {
     }
 }
 
-/// What CellScope Link broadcasts, so an Android phone running it can be found by direction.
-private let androidLinkBeacon = CBUUID(string: "6B1D3C52-0E5B-4B58-9C0B-5CE11C0FE001")
-
 extension BluetoothRanger: CBCentralManagerDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let state = central.state
@@ -107,7 +104,7 @@ extension BluetoothRanger: CBCentralManagerDelegate {
                                     advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let id = peripheral.identifier, rssi = RSSI.doubleValue
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-        let name = services.contains(androidLinkBeacon) ? "Your Android phone" : advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
+        let name = services.contains(CBUUID(string: "6B1D3C52-0E5B-4B58-9C0B-5CE11C0FE001")) ? "Your Android phone" : advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
         let tx = (advertisementData[CBAdvertisementDataTxPowerLevelKey] as? NSNumber)?.doubleValue
         MainActor.assumeIsolated { hear(id, name: name, rssi: rssi, txPower: tx) }
     }

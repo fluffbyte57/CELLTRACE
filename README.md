@@ -10,7 +10,7 @@ There is no backend, account, API key, analytics or third-party code. Every valu
 |---|---|
 | **Overview** | Active radio technology, carrier, position, recording controls, latest network change |
 | **Cellular** | Each service entry, network path, link quality, daily signal-bar histogram, carrier evidence, change log, API availability |
-| **Map** | Live position and accuracy radius, trail, observation markers, imported towers |
+| **Map** | Live position and accuracy radius, trail, observation markers, imported towers, your test phone |
 | **Observations** | Sessions, history, charts, CSV and JSON export, delete |
 | **Research** | Position solver, distance from signal strength, distance to another iPhone, Bluetooth distance and direction, tower identification, test phone reports, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
 
@@ -182,13 +182,22 @@ The nearest tower is never given as the answer. Enter your network code (Verizon
 
 ### Android, with CellScope Link
 
-`Android/` holds a small companion app. Android lets it read the real cell ID, signal strength, timing advance and neighbouring cells, so root is not needed or used.
+`Android/` holds a small companion app. Android lets it read the real cell ID, signal strength, timing advance and neighbouring cells. Root is optional and off until you switch it on. No SIM is needed for the alert, Wi-Fi or Bluetooth. Without one, cell details may be missing.
 
 | | How it works | When |
 |---|---|---|
 | **Wi-Fi** | Encrypted directly between the phones with a key made from the pairing code | Both on the same network, with the Test phone screen open |
-| **Text** | It texts your iPhone when cellular connects, at most every ten minutes. You can also text it `CellScope CODE locate` or `CellScope CODE ring` | Anywhere with cellular signal |
+| **Turn-on alert** | It broadcasts by Bluetooth after it starts, and your iPhone shows a notification, even with CellScope closed | Within Bluetooth range |
+| **Text** | It texts your iPhone when cellular connects, at most every ten minutes. You can also text it `CellScope CODE locate` or `CellScope CODE ring` | Anywhere with cellular signal, with a SIM |
 | **Bluetooth** | It broadcasts an ID that **Find direction** can point towards | Within about 10 m |
+
+**An alert each time it is turned on.** On the iPhone's Test phone screen, switch on **Tell me when it turns on**. CellScope then keeps listening in the background. Force-quitting CellScope stops that until you open it again, and after restarting the iPhone you need to open it once. There is no alert from far away: without a SIM, that would need an internet service, and CellScope uses none.
+
+**Details and logs.** Over the encrypted Wi-Fi link, the Test phone screen can show everything the app reads about the phone, and its logs. Both are read when you ask and are not saved on the iPhone unless you share them.
+
+**Root, optional.** With root allowed in CellScope Link, it adds system logs, the serial number and the hardware (MAC) addresses.
+
+**On the map.** The Map tab shows the phone's last known place with its accuracy. Without GPS it shows the wider area estimated from towers, if there is one.
 
 **Location from towers.** If the serving cell is in your tower lists, CellScope estimates where the phone is from the towers alone and draws the circle it is probably in. In simulations the phone was inside that circle about 80% of the time. The middle was typically 0.6 km out where towers are dense and 1.2 km where they are sparse. Neighbouring cells improve it only slightly. The list must contain cell IDs, such as an OpenCelliD file; FCC lists work after you link a cell to a tower.
 
@@ -208,8 +217,9 @@ To build it yourself, run `./gradlew assembleRelease` in `Android/` with JDK 17 
 
 - A notification stays visible while it shares, with a Stop button. The app will not start without it.
 - It answers texts only from the number you saved, and only with the pairing code. Turn off RCS chats in Google Messages, because apps cannot see RCS messages.
-- It never reads the IMEI, IMSI, SIM or phone number.
-- Away from Wi-Fi there is no live view, because that would need a server. Texts fill that gap, and your carrier may charge for them.
+- It never reads the IMEI, IMSI, ICCID or phone number, with or without root, and it filters them from logs. The filter works by pattern and can miss some, so check logs before sharing them.
+- The pairing code is stored where the phone can read it before it is first unlocked, so the alert can work right after it starts. Someone with root access to the phone could read it.
+- Away from Wi-Fi there is no live view, because that would need a server. With a SIM, texts fill that gap, and your carrier may charge for them.
 
 ### iPhone, with Shortcuts
 
@@ -272,10 +282,11 @@ To copy files over USB from Windows, use the **Apple Devices** app: select the i
 |---|---|---|
 | Location, while using | Pairs readings with positions and draws the trail | Observations are recorded without coordinates |
 | Precise location | Useful accuracy | Positions may be kilometres out |
-| Bluetooth | Bluetooth finder only; asked when you open it | That screen stays empty |
-| Notifications | Test phone only; asked when you tap Allow notifications | Reports are still saved |
+| Bluetooth | Bluetooth finder, and the test phone alert if you switch it on, which also listens in the background | That screen stays empty and no alert arrives |
+| Notifications | Test phone only; asked when you tap Allow notifications | Reports are still saved, but no alert is shown |
 | Camera | Find direction only, to track movement; asked when you open it | Bluetooth distance still works |
-| Local network, Nearby Interactions | iPhone distance screen only | The two phones cannot find or measure each other |
+| Local network | iPhone distance, and the Android phone on the Test phone screen | The phones cannot find each other on Wi-Fi |
+| Nearby Interactions | iPhone distance screen only | The two iPhones cannot measure the distance |
 
 Choosing screenshots needs no permission: iOS passes over only the ones you pick.
 
@@ -284,9 +295,10 @@ Choosing screenshots needs no permission: iOS passes over only the ones you pick
 ## Privacy
 
 - Observations, towers and settings are stored only on the iPhone. The database is excluded from iCloud and computer backups.
-- Bluetooth devices are listed only while that screen is open and are not saved, except calibrations you make.
+- Bluetooth devices are listed only while that screen is open and are not saved, except calibrations you make. With the test phone alert on, CellScope also listens in the background, only for your Android phone.
 - Test phone reports arrive by text, delivered by your carrier or Apple, or directly over your Wi-Fi with encryption. CellScope keeps the last 30 on this iPhone.
-- CellScope sends the Android phone only requests: report, ring and stop ringing. Texts go out only when you press Send.
+- CellScope sends the Android phone only requests: report, details, logs, ring and stop ringing. Texts go out only when you press Send.
+- Details and logs from the Android phone are shown and not saved. Sharing makes a temporary file, which is deleted afterwards. They can identify the phone, so read them before you share.
 - Find direction uses the camera to track movement. Pictures are not shown, saved or sent.
 - Screenshots are read on the phone and not kept.
 - A phone number you type is held in the Keychain for this device only, and is never exported.

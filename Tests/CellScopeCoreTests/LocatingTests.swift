@@ -191,6 +191,17 @@ final class TestPhoneReportTests: XCTestCase {
         XCTAssertEqual(r.sent, Date(timeIntervalSince1970: 1_800_000_000))
     }
 
+    func testAndroidWithoutSIM() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_100)
+        let r = try TestPhoneReport.parse("CellScope \(code)\nboots: 41\nboot: 1800000050\nsim: none\nsvc: none\ncell: 26448641\nlat: 41.5\nlon: -99.9", code: code, received: now)
+        XCTAssertEqual(r.bootCount, 41)
+        XCTAssertEqual(r.booted, Date(timeIntervalSince1970: 1_800_000_050))
+        XCTAssertEqual(r.hasSIM, false)
+        XCTAssertEqual(r.onlyHears, true)
+        // Just started: no position and no cell yet, but the restart itself is news.
+        XCTAssertNil(try TestPhoneReport.parse("CellScope \(code)\nboots: 42", code: code).position)
+    }
+
     func testCompass() {
         let p = GeoPoint(latitude: 41.5, longitude: -99.9)
         XCTAssertEqual(p.compass(to: GeoPoint(latitude: 41.6, longitude: -99.9)), "north")

@@ -14,6 +14,8 @@ struct ResearchView: View {
             case "phone": PhoneDistanceView()
             case "identify": IdentifyTowerView()
             case "testphone": TestPhoneView()
+            case "phonedetails": AndroidDetailsView(link: AndroidLink())
+            case "phonelogs": AndroidLogsView(link: AndroidLink())
             case "find": FindDeviceView(device: .init(id: UUID(), name: "Simulated device"), surroundings: .room)
             default: menu
             }
@@ -27,7 +29,7 @@ struct ResearchView: View {
             link("Distance from signal", "A distance range from the signal strength or timing advance shown in Field Test.", "ruler") { SignalDistanceView() }
             link("iPhone distance", "Accurate distance to another iPhone running CellScope.", "arrow.left.and.right") { PhoneDistanceView() }
             link("Bluetooth finder", "Roughly how far away nearby Bluetooth devices are, and in which direction.", "wave.3.right") { BluetoothView() }
-            link("Test phone", "Get told when your own second phone comes online, and which listed towers are nearest to it.", "message") { TestPhoneView() }
+            link("Test phone", "Find your own second phone, get told when it turns on, and see which tower it uses.", "message") { TestPhoneView() }
             link("Get more cell data", "Signal bars, signal strength and cell ID that apps can't read by themselves.", "square.and.arrow.down") { MoreDataView() }
             link("Positioning methods", "Trilateration, triangulation, GPS, sector and network-based location, and how they differ.", "book") { PositioningGuideView() }
             link("Tower library", "Import a public dataset or enter towers by hand.", "antenna.radiowaves.left.and.right") { TowerLibraryView() }

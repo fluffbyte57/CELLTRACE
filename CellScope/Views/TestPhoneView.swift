@@ -5,6 +5,7 @@ import UserNotifications
 
 /// Reports from a second phone the user owns, and how to set it up.
 struct TestPhoneView: View {
+    private enum Extra: String, Identifiable { case details, logs; var id: String { rawValue } }
     private enum Kind: String, CaseIterable { case android = "Android", iphone = "iPhone" }
 
     @Environment(AppModel.self) private var model
@@ -17,6 +18,7 @@ struct TestPhoneView: View {
     @State private var copied = false
     @State private var confirmsNewCode = false
     @State private var composes: String?
+    @State private var opens: Extra?
     @State private var failure: String?
 
     private var phone: TestPhone { model.testPhone }
@@ -25,10 +27,10 @@ struct TestPhoneView: View {
         @Bindable var phone = model.testPhone
         Form {
             Picker("Test phone", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.segmented)
-            if kind == .android { link }
+            if kind == .android { link; powerOn }
             if let r = phone.reports.first {
                 latest(r)
-                if r.cell.cellID == nil { screenshot(r) } else { details(r) }
+                if r.bootCount == nil, r.cell.cellID == nil { screenshot(r) } else { details(r) }
             } else {
                 Section { Note("No reports yet. Set up both phones below.") }
             }
@@ -36,7 +38,7 @@ struct TestPhoneView: View {
                 Section { NetworkField(text: $phone.networkText) } header: { Text("Test phone's network") } footer: { Text("Optional. Leaves out listed towers that belong to other networks.") }
                 testPhoneSetup
             }
-            thisPhoneSetup
+            if hasSIM || kind == .iphone { thisPhoneSetup }
             if !phone.reports.isEmpty { history }
         }
         .scrollContentBackground(.hidden).background(Theme.background)
@@ -49,8 +51,14 @@ struct TestPhoneView: View {
             await phone.refresh()
         }
         .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
-        .onChange(of: "\(kind.rawValue)\(phone.code)\(scene == .background)", initial: true) {
-            if kind == .android, scene != .background { phone.startLink() } else { phone.android.stop() }
+        .onAppear { connect() }
+        .onChange(of: "\(kind.rawValue)\(phone.code)\(scene == .background)") { connect() }
+        // Sheets, because opening another page would end the Wi-Fi link.
+        .sheet(item: $opens) { page in
+            NavigationStack {
+                Group { if page == .details { AndroidDetailsView(link: phone.android) } else { AndroidLogsView(link: phone.android) } }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { opens = nil } } }
+            }
         }
         .onDisappear { phone.android.stop() }
         .onChange(of: phone.reports.first?.id) { (reading, fromScreenshot) = (.init(), nil) }
@@ -59,6 +67,29 @@ struct TestPhoneView: View {
         .confirmationDialog("Make a new pairing code?", isPresented: $confirmsNewCode, titleVisibility: .visible) {
             Button("New code", role: .destructive) { phone.renewCode(); copied = false }
         } message: { Text("Reports with the old code will be ignored until you update both phones.") }
+    }
+
+    private func connect() {
+        if kind == .android, scene != .background { phone.startLink() } else { phone.android.stop() }
+    }
+
+    private func askToNotify() async {
+        do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) } catch { failure = error.localizedDescription }
+        notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    private var hasSIM: Bool { phone.reports.first?.hasSIM != false }
+
+    private var powerOn: some View {
+        Section {
+            Toggle("Tell me when it turns on", isOn: Binding(get: { phone.tellsWhenOn }, set: { on in
+                phone.tellsWhenOn = on
+                if on { Task { await askToNotify() } }
+            }))
+            if phone.tellsWhenOn, notifications == .denied { Note("Notifications are off. Turn them on in Settings > Apps > CellScope.") }
+        } footer: {
+            Text("Works by Bluetooth, so the phone must be nearby, usually in the same home. CellScope can be closed, but do not force-quit it, and open it once after restarting this iPhone.")
+        }
     }
 
     private var link: some View {
@@ -74,14 +105,16 @@ struct TestPhoneView: View {
             if phone.android.status == .connected {
                 Button { Task { await phone.android.send("ring") } } label: { Label("Ring it", systemImage: "speaker.wave.3") }
                 Button { Task { await phone.android.send("quiet") } } label: { Label("Stop ringing", systemImage: "speaker.slash") }
+                Button { opens = .details } label: { Label("Everything about it", systemImage: "info.circle") }
+                Button { opens = .logs } label: { Label("Its logs", systemImage: "doc.text.magnifyingglass") }
             }
-            if MFMessageComposeViewController.canSendText() {
+            if hasSIM, MFMessageComposeViewController.canSendText() {
                 Button { composes = "CellScope \(phone.code) locate" } label: { Label("Text it for its location", systemImage: "message") }
                 Button { composes = "CellScope \(phone.code) ring" } label: { Label("Text it to ring", systemImage: "bell") }
             }
             NavigationLink { BluetoothView() } label: { Label("Point me to it by Bluetooth", systemImage: "location.north.line") }
         } header: { Text("Find it") } footer: {
-            Text(phone.android.status == .blocked ? "Allow Local Network in Settings > Apps > CellScope." : "Wi-Fi works while this screen is open and both phones are on the same network. Texts work anywhere with cellular signal.")
+            Text(phone.android.status == .blocked ? "Allow Local Network in Settings > Apps > CellScope." : "Wi-Fi works while this screen is open and both phones are on the same network.\(hasSIM ? " Texts work anywhere with cellular signal." : "")")
         }
     }
 
@@ -135,6 +168,9 @@ struct TestPhoneView: View {
         let c = r.cell
         add("Phone", r.model)
         add("Battery", r.battery)
+        if let b = r.booted { add("Turned on", b.formatted(date: .abbreviated, time: .shortened)) }
+        if r.hasSIM == false { add("SIM", "None") }
+        if r.onlyHears == true { add("Service", "None, only hears this cell") }
         add("Wi-Fi", r.wifi)
         add("Carrier", r.carrier)
         add("Radio", r.radio)
@@ -175,13 +211,14 @@ struct TestPhoneView: View {
         Section {
             LabeledContent("Pairing code") { Text(phone.code).font(.body.monospaced()).textSelection(.enabled) }
             steps(["Install CellScope Link on the Android phone over USB. The README has the steps.",
-                   "Enter the pairing code there. For texts, also enter this iPhone's number.",
+                   "Enter the pairing code there. If it has a working SIM, you can also enter this iPhone's number for texts.",
                    "Tap Start sharing and allow what it asks for.",
                    "Tap both Keep sharing buttons, so it still answers with the screen off and after a restart.",
+                   "For full system logs, switch on Use root there and allow it in your root manager.",
                    "For requests by text, turn off RCS chats in Google Messages. CellScope Link only sees ordinary SMS."])
             Button("New pairing code") { confirmsNewCode = true }
         } header: { Text("1. On the Android phone") } footer: {
-            Text("Only set this up on a phone you own. A notification stays visible on it while it shares. Root access is not needed or used.")
+            Text("Only set this up on a phone you own. A notification stays visible on it while it shares. Root is used only if you switch it on there.")
         }
     }
 
@@ -207,10 +244,7 @@ struct TestPhoneView: View {
         Section {
             switch notifications {
             case .notDetermined:
-                Button { Task {
-                    do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) } catch { failure = error.localizedDescription }
-                    notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-                } } label: { Label("Allow notifications", systemImage: "bell") }
+                Button { Task { await askToNotify() } } label: { Label("Allow notifications", systemImage: "bell") }
             case .denied: Note("Notifications are off. Turn them on in Settings > Apps > CellScope.")
             default: EmptyView()
             }

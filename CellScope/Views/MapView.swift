@@ -43,8 +43,33 @@ struct Trail: Sendable {
 
 struct MapView: View {
     private enum Selection: Hashable { case observation(UUID), tower(UUID) }
+    /// Where the user's second phone was last known to be.
+    private struct PhonePlace {
+        var center: GeoPoint
+        var radius: Double
+        var isEstimate: Bool
+        var date: Date
+
+        init?(_ r: TestPhoneReport?) {
+            guard let r else { return nil }
+            date = r.sent ?? r.received
+            if let p = r.position {
+                (center, radius, isEstimate) = (p, max(5, r.accuracy ?? 5), false)
+            } else if let e = r.estimate {
+                (center, radius, isEstimate) = (e.center, e.radius, true)
+            } else { return nil }
+        }
+
+        var title: String {
+            let age = date.formatted(.relative(presentation: .named))
+            return isEstimate ? "Test phone, estimated, \(age)" : "Test phone, \(age)"
+        }
+        var color: Color { isEstimate ? Theme.caution : Theme.good }
+    }
+
     private struct TrailKey: Hashable { var session: UUID?, count: Int }
 
+    @Environment(AppModel.self) private var model
     @Environment(LocationMonitor.self) private var location
     @Environment(ObservationLogger.self) private var logger
     @Environment(\.modelContext) private var context
@@ -60,7 +85,9 @@ struct MapView: View {
     @State private var showsTrail = true
     @State private var showsObservations = true
     @State private var showsTowers = true
+    @State private var showsPhone = true
 
+    private var phonePlace: PhonePlace? { PhonePlace(model.testPhone.reports.first) }
     private var sessionID: UUID? { chosen ?? logger.session?.id ?? sessions.first?.id }
 
     var body: some View {
@@ -70,6 +97,7 @@ struct MapView: View {
                 trailLayer
                 observationLayer
                 towerLayer
+                phoneLayer
             }
             .mapStyle(.standard(elevation: .flat, emphasis: .muted))
             .mapControls { MapUserLocationButton(); MapCompass(); MapScaleView() }
@@ -81,6 +109,7 @@ struct MapView: View {
                 let records = await Store.records(for: sessionID, in: context.container)
                 if !Task.isCancelled { trail = Trail(records) }
             }
+            .overlay(alignment: .bottomTrailing) { phoneButton }
             .safeAreaInset(edge: .bottom) { footer }
             .navigationTitle("Map").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -89,6 +118,7 @@ struct MapView: View {
                         Toggle("Trail", isOn: $showsTrail)
                         Toggle("Observations", isOn: $showsObservations)
                         Toggle("Imported towers", isOn: $showsTowers)
+                        Toggle("Test phone", isOn: $showsPhone)
                     } label: { Label("Layers", systemImage: "square.3.layers.3d") }
                 }
                 ToolbarItem(placement: .topBarLeading) {
@@ -133,6 +163,34 @@ struct MapView: View {
             ForEach(towers) { t in
                 Annotation(t.title, coordinate: t.position.coordinate) { TowerGlyph() }.tag(Selection.tower(t.id))
             }
+        }
+    }
+
+    @MapContentBuilder private var phoneLayer: some MapContent {
+        if showsPhone, let p = phonePlace {
+            MapCircle(center: p.center.coordinate, radius: p.radius)
+                .foregroundStyle(p.color.opacity(0.12)).stroke(p.color.opacity(0.7), lineWidth: 1)
+            // An estimate is an area, so its middle gets a label and not a pin that looks exact.
+            if p.isEstimate {
+                Annotation(p.title, coordinate: p.center.coordinate) { Image(systemName: "questionmark.circle.fill").foregroundStyle(p.color) }
+            } else {
+                Marker(p.title, systemImage: "iphone", coordinate: p.center.coordinate).tint(p.color)
+            }
+        }
+    }
+
+    @ViewBuilder private var phoneButton: some View {
+        if let p = phonePlace {
+            Button {
+                showsPhone = true
+                let across = max(400, p.radius * 3)
+                withAnimation { camera = .region(MKCoordinateRegion(center: p.center.coordinate, latitudinalMeters: across, longitudinalMeters: across)) }
+            } label: {
+                Label("Test phone", systemImage: "scope").font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.panel, in: Capsule())
+            }
+            .padding(14)
+            .accessibilityHint("Moves the map to the test phone")
         }
     }
 

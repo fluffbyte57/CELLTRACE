@@ -3,7 +3,7 @@ import Foundation
 /// What the user's second phone reported about itself, from its own shortcut or from CellScope Link on Android.
 struct TestPhoneReport: Codable, Hashable, Sendable, Identifiable {
     struct Neighbour: Codable, Hashable, Sendable { var pci: Int; var arfcn: Int?; var rsrp: Double }
-    enum Route: String, Codable, Sendable { case text = "text message", wifi = "Wi-Fi" }
+    enum Route: String, Codable, Sendable { case text = "text message", wifi = "Wi-Fi", bluetooth = "Bluetooth" }
 
     var id = UUID()
     /// When this phone received it, and when the other one sent it if it said so. Texts can be late.
@@ -26,6 +26,12 @@ struct TestPhoneReport: Codable, Hashable, Sendable, Identifiable {
     var battery: String?
     var model: String?
     var wifi: String?
+    /// Goes up by one each time an Android phone starts, which is how a restart is recognised.
+    var bootCount: Int?
+    var booted: Date?
+    var hasSIM: Bool?
+    /// True when the phone only hears the cell, such as without a SIM. Optional, so older saved reports still open.
+    var onlyHears: Bool?
     /// Worked out on this phone from tower positions, never sent by the other one.
     var estimate: CellLocator.Estimate?
 
@@ -69,13 +75,18 @@ struct TestPhoneReport: Codable, Hashable, Sendable, Identifiable {
         r.cell = FieldTestReading(cellID: int("cell"), areaCode: int("tac"), pci: int("pci"), arfcn: int("arfcn"), rsrp: number("rsrp"),
                                   rsrq: number("rsrq"), sinr: number("sinr"), band: words("band"))
         if !r.cell.problems.isEmpty { r.cell = FieldTestReading() }
+        r.bootCount = int("boots").flatMap { $0 >= 0 ? $0 : nil }
+        r.booted = number("boot").map { min(Date(timeIntervalSince1970: $0), received) }
+        r.hasSIM = values["sim"].map { $0 != "none" }
+        r.onlyHears = values["svc"].map { $0 == "none" }
         r.timingAdvance = int("ta").flatMap { (0...1282).contains($0) ? $0 : nil }
         r.neighbours = (values["near"] ?? "").split(separator: ";").prefix(12).compactMap {
             let p = $0.split(separator: "/", omittingEmptySubsequences: false)
             guard p.count == 3, let pci = Int(p[0]), (0...1007).contains(pci), let rsrp = Double(p[2]), (-156 ... -31).contains(rsrp) else { return nil }
             return Neighbour(pci: pci, arfcn: Int(p[1]), rsrp: rsrp)
         }
-        guard r.position != nil || r.cell.cellID != nil else { throw Problem.noPosition }
+        // An Android phone that was just switched on may know neither yet, and that is still worth reporting.
+        guard r.position != nil || r.cell.cellID != nil || r.bootCount != nil else { throw Problem.noPosition }
         return r
     }
 

@@ -4,8 +4,8 @@ import Observation
 import SwiftData
 import UserNotifications
 
-/// Receives reports from a second phone the user owns and set up by hand. Nothing here can contact
-/// that phone or ask it for anything: it only reads texts the user's own automation passes in.
+/// Reports from a second phone the user owns and set up by hand: texts from its shortcut, or answers from
+/// CellScope Link over Wi-Fi and Bluetooth. That phone shows a notification whenever it is sharing.
 @MainActor
 @Observable
 final class TestPhone {
@@ -17,7 +17,11 @@ final class TestPhone {
     /// The other phone may use a different carrier, so it has its own network code. Android reports it by itself.
     var networkText: String { didSet { UserDefaults.standard.set(networkText, forKey: "testPhoneNetwork") } }
 
+    /// Listen by Bluetooth, also with CellScope closed, and say when the Android phone has been switched on.
+    var tellsWhenOn: Bool { didSet { UserDefaults.standard.set(tellsWhenOn, forKey: "testPhoneTellsWhenOn"); watch() } }
+
     static let kept = 30
+    @ObservationIgnored private let watcher = PowerOnWatcher()
     @ObservationIgnored private let container: ModelContainer
     // Beside the observations, in the folder that is left out of backups.
     @ObservationIgnored private let file = URL.applicationSupportDirectory.appending(path: "CellScope/test-phone.json")
@@ -27,29 +31,49 @@ final class TestPhone {
         let saved = UserDefaults.standard.string(forKey: "testPhoneCode")
         code = saved ?? TestPhoneReport.newCode()
         networkText = UserDefaults.standard.string(forKey: "testPhoneNetwork") ?? ""
+        tellsWhenOn = UserDefaults.standard.bool(forKey: "testPhoneTellsWhenOn")
         if saved == nil { UserDefaults.standard.set(code, forKey: "testPhoneCode") }
         reports = (try? JSONDecoder().decode([TestPhoneReport].self, from: Data(contentsOf: file))) ?? []
+        watcher.onAnswer = { [weak self] in await self?.take($0, by: .bluetooth) }
+        watch()
+    }
+
+    private func watch() { if tellsWhenOn { watcher.start(code: code) } else { watcher.stop() } }
+
+    /// Takes an answer from CellScope Link and announces a restart the first time it is seen.
+    private func take(_ text: String, by route: TestPhoneReport.Route) async {
+        guard var r = try? TestPhoneReport.parse(text, code: code) else { return }
+        r.route = route
+        guard let stored = try? await add(r, replacingLive: true), let boots = stored.bootCount else { return }
+        let key = "testPhoneBootCount", known = UserDefaults.standard.object(forKey: key) as? Int
+        guard known != boots else { return }
+        UserDefaults.standard.set(boots, forKey: key)
+        // The first contact after pairing is not news.
+        guard known != nil, tellsWhenOn else { return }
+        let time = stored.booted.map { " at \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+        await notify("Your Android phone was turned on\(time)", Self.sentence(stored, identity), id: "boot-\(boots)")
+    }
+
+    private func notify(_ title: String, _ body: String, id: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        // Without permission this does nothing. The report is still kept.
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     /// Stores a report that came as a text, shows a notification and returns the same words.
     func receive(_ text: String) async throws -> String {
         let report = try await add(try TestPhoneReport.parse(text, code: code), replacingLive: false)
         let message = Self.sentence(report, identity)
-        let content = UNMutableNotificationContent()
-        content.title = "Test phone reported in"
-        content.body = message
-        content.sound = .default
-        // Without permission this does nothing, and the shortcut still gets the text.
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: report.id.uuidString, content: content, trigger: nil))
+        await notify("Test phone reported in", message, id: report.id.uuidString)
         return message
     }
 
     func startLink() {
         android.onReport = { [weak self] text in
-            guard let self, var r = try? TestPhoneReport.parse(text, code: code) else { return }
-            r.route = .wifi
-            let report = r
-            Task { try? await self.add(report, replacingLive: true) }
+            Task { await self?.take(text, by: .wifi) }
         }
         android.start(code: code)
     }
@@ -79,7 +103,7 @@ final class TestPhone {
         let (found, estimate) = await locate(r)
         r.estimate = estimate
         // Live readings arrive every few seconds, so they update one entry instead of filling the list.
-        if replacingLive, let top = reports.first, top.route == .wifi, r.received.timeIntervalSince(top.received) < 600 {
+        if replacingLive, let top = reports.first, top.route != .text, r.received.timeIntervalSince(top.received) < 600 {
             r.id = top.id
             reports[0] = r
         } else { reports = Array(([r] + reports).prefix(Self.kept)) }
@@ -94,6 +118,8 @@ final class TestPhone {
     func renewCode() {
         code = TestPhoneReport.newCode()
         UserDefaults.standard.set(code, forKey: "testPhoneCode")
+        UserDefaults.standard.removeObject(forKey: "testPhoneBootCount")
+        watch()
     }
 
     private func save() throws { try JSONEncoder().encode(reports).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
@@ -103,14 +129,15 @@ final class TestPhone {
         var parts: [String] = []
         if let m = identity?.match {
             let name = m.name ?? identity?.site?.title ?? "a listed tower"
-            parts.append("Using \(name)\(r.position.map { ", \(Fmt.rough(max(1, $0.distance(to: m.position)))) \($0.compass(to: m.position)) of the phone" } ?? "").")
+            parts.append("\(r.onlyHears == true ? "Hears" : "Using") \(name)\(r.position.map { ", \(Fmt.rough(max(1, $0.distance(to: m.position)))) \($0.compass(to: m.position)) of the phone" } ?? "").")
             if r.position == nil, let e = r.estimate { parts.append("No GPS. The towers put the phone within about \(Fmt.rough(e.radius)) of the point on the map.") }
         } else if let p = r.position {
             if let first = identity?.nearby.first, let d = first.distance {
                 parts.append("Nearest listed tower: \(first.name), \(Fmt.rough(max(1, d))) \(p.compass(to: first.position)) of the phone.")
                 if let far = identity?.nearby.dropFirst(2).first?.distance { parts.append("Three listed towers are within \(Fmt.rough(max(1, far))).") }
-                parts.append("Inferred from its position. It may be using another tower.")
+                parts.append(r.hasSIM == false ? "It has no SIM, so this is only the nearest tower." : "Inferred from its position. It may be using another tower.")
             } else { parts.append("No listed tower within about 15 km of it. Import a list for that area in Tower library.") }
+        } else if r.cell.cellID == nil { parts.append("It has no position yet.")
         } else { parts.append("\(identity?.site?.title ?? "Its cell") is not in your lists, and there was no GPS, so its place is unknown.") }
         return parts.joined(separator: " ")
     }

@@ -7,7 +7,7 @@ import Foundation
 /// message is tied to its own connection, so a recorded one cannot be played back.
 enum LinkCrypto {
     enum Failure: Error { case key }
-    static let hello = 16, nonce = 12, limit = 65_536
+    static let hello = 16, nonce = 12, limit = 2_000_000
 
     /// Deliberately slow, to make guessing codes expensive.
     static func key(code: String) throws -> SymmetricKey {
