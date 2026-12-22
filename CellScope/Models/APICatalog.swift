@@ -1,0 +1,58 @@
+import Foundation
+
+/// What third-party apps can and cannot read, and the best legitimate alternative.
+struct APICapability: Identifiable {
+    enum Access: String {
+        case available = "Available"
+        case restricted = "Restricted by iOS"
+        case notExposed = "Not exposed"
+        case optIn = "Not collected"
+    }
+
+    let name: String
+    let access: Access
+    let source: String
+    let detail: String
+    var id: String { name }
+
+    static let groups: [(title: String, items: [APICapability])] = [
+        ("Readable", [
+            .init(name: "Radio access technology", access: .available, source: "CTTelephonyNetworkInfo.serviceCurrentRadioAccessTechnology",
+                  detail: "Per service: 5G SA, 5G NSA, LTE, UMTS, GSM, CDMA. LTE-Advanced is not distinguished."),
+            .init(name: "Active data service", access: .available, source: "CTTelephonyNetworkInfo.dataServiceIdentifier",
+                  detail: "An opaque key showing which line carries data. It does not identify the SIM or subscriber."),
+            .init(name: "Cellular data path", access: .available, source: "Network.framework path monitor",
+                  detail: "Whether a cellular route exists, and whether it is expensive or in Low Data Mode."),
+            .init(name: "Link quality", access: .available, source: "nw_path_get_link_quality (iOS 26+)",
+                  detail: "A coarse grade: minimal, moderate or good. Apple defines it as expected link capability, not signal strength in dBm."),
+            .init(name: "Signal bars, daily histogram", access: .available, source: "MetricKit MXCellularConditionMetric",
+                  detail: "Time spent at each bar level over the past day. Delivered at most once every 24 hours, with no location or live value."),
+            .init(name: "App cellular permission", access: .available, source: "CTCellularData.restrictedState",
+                  detail: "Whether you have allowed this app to use cellular data."),
+        ]),
+        ("Withheld", [
+            .init(name: "Carrier name, MCC, MNC", access: .restricted, source: "CTCarrier (deprecated in iOS 16, no replacement)",
+                  detail: "Since iOS 16.4 the API returns placeholders such as “--” and 65535. You can type your own carrier label instead."),
+            .init(name: "SIM presence", access: .restricted, source: "CTSubscriber.isSIMInserted (iOS 18+)",
+                  detail: "Needs an entitlement intended for carrier apps."),
+            .init(name: "Your phone number", access: .notExposed, source: "No public API",
+                  detail: "iOS has no public API for the device's own number. You can store one manually on this phone."),
+            .init(name: "Registration state, roaming", access: .notExposed, source: "No public API",
+                  detail: "Registration can only be inferred from a reported radio technology."),
+        ]),
+        ("Cell and radio measurements", [
+            .init(name: "Cell ID, eNodeB / gNodeB ID, TAC", access: .notExposed, source: "No public API",
+                  detail: "Apple's Field Test screen (dial *3001#12345#) may show these. You can copy them into an observation by hand."),
+            .init(name: "PCI, band, ARFCN", access: .notExposed, source: "No public API", detail: "Field Test only."),
+            .init(name: "RSRP, RSRQ, SINR", access: .notExposed, source: "No public API", detail: "Field Test only. Link quality is the nearest readable value."),
+            .init(name: "Neighbouring cells, timing advance", access: .notExposed, source: "No public API",
+                  detail: "Without several cells and a range or angle to each, positioning from cell measurements cannot be computed in an app."),
+            .init(name: "Tower coordinates", access: .notExposed, source: "No public API",
+                  detail: "Import a public dataset instead. Those positions are independent of what your phone is using."),
+        ]),
+        ("Deliberately not attempted", [
+            .init(name: "IMSI, IMEI, ICCID, SIM keys", access: .optIn, source: "Private or impossible",
+                  detail: "Protected identifiers. CellScope never tries to read them."),
+        ]),
+    ]
+}

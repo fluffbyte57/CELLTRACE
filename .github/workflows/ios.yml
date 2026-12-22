@@ -1,0 +1,66 @@
+# Compiles the app with real Xcode and produces an UNSIGNED .ipa.
+# It holds no Apple credentials: signing happens on your own computer (see README).
+name: iOS build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests
+        run: swift test
+      - name: Build for device, unsigned
+        run: |
+          xcodebuild -version
+          xcodebuild -project CellScope.xcodeproj -scheme CellScope -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || status=$?
+          grep -E "error:|warning:|BUILD" build.log | sort -u || true
+          exit ${status:-0}
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/CellScope.app Payload/
+          zip -qry CellScope-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CellScope-unsigned
+          path: CellScope-unsigned.ipa
+          retention-days: 14
+
+  # Launches every tab in the simulator. Fails if the app crashes.
+  smoke:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, launch and screenshot
+        run: |
+          xcodebuild -project CellScope.xcodeproj -scheme CellScope -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:" build.log | sort -u; exit 1; }
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in sorted(d.items()) if 'iOS' in k for x in v if 'iPhone' in x['name']][-1])")
+          app=build/Build/Products/Debug-iphonesimulator/CellScope.app
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' $app/Info.plist)
+          xcrun simctl bootstatus $id -b
+          xcrun simctl install $id $app
+          xcrun simctl privacy $id grant location $bundle
+          xcrun simctl location $id set 41.5030,-99.8950
+          mkdir shots
+          for tab in overview cellular map observations research; do
+            pid=$(xcrun simctl launch --terminate-running-process $id $bundle -startTab $tab | awk '{print $2}')
+            sleep 12
+            xcrun simctl io $id screenshot shots/$tab.png
+            ps -p $pid > /dev/null || { echo "::error::Crashed on $tab"; cat ~/Library/Logs/DiagnosticReports/CellScope* | head -80; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          retention-days: 14
