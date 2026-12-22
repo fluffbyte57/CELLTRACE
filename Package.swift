@@ -25,6 +25,8 @@ let package = Package(
                 "Research/DirectionLocator.swift",
                 "Research/TowerIdentifier.swift",
                 "Research/TestPhoneReport.swift",
+                "Research/CellLocator.swift",
+                "Services/LinkCrypto.swift",
             ]
         ),
         .testTarget(name: "CellScopeCoreTests", dependencies: ["CellScopeCore"]),

@@ -1,14 +1,36 @@
 import Foundation
 
-/// What the user's second phone texted from its own shortcut. It holds only what that phone's Shortcuts app gave.
+/// What the user's second phone reported about itself, from its own shortcut or from CellScope Link on Android.
 struct TestPhoneReport: Codable, Hashable, Sendable, Identifiable {
+    struct Neighbour: Codable, Hashable, Sendable { var pci: Int; var arfcn: Int?; var rsrp: Double }
+    enum Route: String, Codable, Sendable { case text = "text message", wifi = "Wi-Fi" }
+
     var id = UUID()
-    /// When this phone received it. Texts can be late, so this is not when the other phone connected.
+    /// When this phone received it, and when the other one sent it if it said so. Texts can be late.
     var received: Date
-    var position: GeoPoint
+    var sent: Date?
+    var route = Route.text
+    var position: GeoPoint?
+    var accuracy: Double?
+    /// Seconds between the position fix and sending.
+    var fixAge: Double?
     var carrier: String?
     var radio: String?
     var bars: Int?
+    /// Only Android gives an app these. They are what that phone's modem reported.
+    var cell = FieldTestReading()
+    var network: NetworkCode?
+    /// LTE steps, not metres.
+    var timingAdvance: Int?
+    var neighbours: [Neighbour] = []
+    var battery: String?
+    var model: String?
+    var wifi: String?
+    /// Worked out on this phone from tower positions, never sent by the other one.
+    var estimate: CellLocator.Estimate?
+
+    /// The best place to put it on a map.
+    var place: GeoPoint? { position ?? estimate?.center }
 
     enum Problem: Error, Equatable { case wrongCode, noPosition }
 
@@ -25,17 +47,38 @@ struct TestPhoneReport: Codable, Hashable, Sendable, Identifiable {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             // An untouched "[Latitude]" means that variable was never connected.
             guard parts.count == 2, !parts[1].isEmpty, !parts[1].hasPrefix("[") else { continue }
-            values[parts[0].lowercased()] = String(parts[1].prefix(60))
+            values[parts[0].lowercased()] = String(parts[1].prefix(400))
         }
         // Some regions write 41,5 for 41.5.
-        func number(_ key: String) -> Double? { values[key].flatMap { Double($0.replacingOccurrences(of: ",", with: ".")) } }
-        guard let lat = number("lat"), let lon = number("lon") else { throw Problem.noPosition }
-        let p = GeoPoint(latitude: lat, longitude: lon)
-        guard p.isValid, !(lat == 0 && lon == 0) else { throw Problem.noPosition }
-        return TestPhoneReport(received: received, position: p, carrier: values["carrier"], radio: values["radio"],
-                               bars: number("bars").flatMap { (0...5).contains($0) ? Int($0) : nil })
+        func number(_ key: String) -> Double? { values[key].flatMap { Double($0.replacingOccurrences(of: ",", with: ".")) }.flatMap { $0.isFinite ? $0 : nil } }
+        func int(_ key: String) -> Int? { values[key].flatMap { Int($0) } }
+        func words(_ key: String) -> String? { values[key].map { String($0.prefix(80)) } }
+
+        var r = TestPhoneReport(received: received)
+        if let lat = number("lat"), let lon = number("lon") {
+            let p = GeoPoint(latitude: lat, longitude: lon)
+            if p.isValid, !(lat == 0 && lon == 0) { r.position = p }
+        }
+        r.accuracy = number("acc").flatMap { $0 > 0 ? $0 : nil }
+        r.fixAge = number("age").flatMap { $0 >= 0 ? $0 : nil }
+        // A clock that is far out is ignored.
+        r.sent = number("sent").map { Date(timeIntervalSince1970: $0) }.flatMap { abs($0.timeIntervalSince(received)) < 7 * 86_400 ? min($0, received) : nil }
+        (r.carrier, r.radio, r.battery, r.model, r.wifi) = (words("carrier"), words("radio"), words("battery"), words("model"), words("wifi"))
+        r.bars = int("bars").flatMap { (0...5).contains($0) ? $0 : nil }
+        r.network = values["net"].flatMap(NetworkCode.init)
+        r.cell = FieldTestReading(cellID: int("cell"), areaCode: int("tac"), pci: int("pci"), arfcn: int("arfcn"), rsrp: number("rsrp"),
+                                  rsrq: number("rsrq"), sinr: number("sinr"), band: words("band"))
+        if !r.cell.problems.isEmpty { r.cell = FieldTestReading() }
+        r.timingAdvance = int("ta").flatMap { (0...1282).contains($0) ? $0 : nil }
+        r.neighbours = (values["near"] ?? "").split(separator: ";").prefix(12).compactMap {
+            let p = $0.split(separator: "/", omittingEmptySubsequences: false)
+            guard p.count == 3, let pci = Int(p[0]), (0...1007).contains(pci), let rsrp = Double(p[2]), (-156 ... -31).contains(rsrp) else { return nil }
+            return Neighbour(pci: pci, arfcn: Int(p[1]), rsrp: rsrp)
+        }
+        guard r.position != nil || r.cell.cellID != nil else { throw Problem.noPosition }
+        return r
     }
 
-    /// Avoids characters that are easy to mix up when typed by hand.
-    static func newCode() -> String { String((0..<8).map { _ in "ABCDEFGHJKMNPQRSTUVWXYZ23456789".randomElement()! }) }
+    /// Avoids characters that are easy to mix up when typed by hand. Twelve of them, because the code is also an encryption key.
+    static func newCode() -> String { String((0..<12).map { _ in "ABCDEFGHJKMNPQRSTUVWXYZ23456789".randomElement()! }) }
 }

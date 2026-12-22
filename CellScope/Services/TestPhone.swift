@@ -11,7 +11,10 @@ import UserNotifications
 final class TestPhone {
     private(set) var code: String
     private(set) var reports: [TestPhoneReport] = []
-    /// The other phone may use a different carrier, so it has its own network code.
+    /// Towers for the newest report.
+    private(set) var identity: TowerIdentity?
+    let android = AndroidLink()
+    /// The other phone may use a different carrier, so it has its own network code. Android reports it by itself.
     var networkText: String { didSet { UserDefaults.standard.set(networkText, forKey: "testPhoneNetwork") } }
 
     static let kept = 30
@@ -28,12 +31,10 @@ final class TestPhone {
         reports = (try? JSONDecoder().decode([TestPhoneReport].self, from: Data(contentsOf: file))) ?? []
     }
 
-    /// Stores a report, shows a notification and returns the same words.
+    /// Stores a report that came as a text, shows a notification and returns the same words.
     func receive(_ text: String) async throws -> String {
-        let report = try TestPhoneReport.parse(text, code: code)
-        reports = Array(([report] + reports).prefix(Self.kept))
-        try save()
-        let message = Self.sentence(report, await identity(of: report).nearby)
+        let report = try await add(try TestPhoneReport.parse(text, code: code), replacingLive: false)
+        let message = Self.sentence(report, identity)
         let content = UNMutableNotificationContent()
         content.title = "Test phone reported in"
         content.body = message
@@ -43,12 +44,51 @@ final class TestPhone {
         return message
     }
 
-    /// With no reading this gives only the listed towers near the report. With one, it looks for the real cell.
-    func identity(of report: TestPhoneReport, reading: FieldTestReading = .init()) async -> TowerIdentity {
-        await TowerIdentity.resolve(reading, phone: report.position, network: NetworkCode(networkText), in: container)
+    func startLink() {
+        android.onReport = { [weak self] text in
+            guard let self, var r = try? TestPhoneReport.parse(text, code: code) else { return }
+            r.route = .wifi
+            let report = r
+            Task { try? await self.add(report, replacingLive: true) }
+        }
+        android.start(code: code)
     }
 
-    func clear() throws { reports = []; try save() }
+    /// Works out the towers again, for example after a list was imported.
+    func refresh() async {
+        guard let r = reports.first else { identity = nil; return }
+        let (found, estimate) = await locate(r)
+        guard reports.first?.id == r.id else { return }
+        identity = found
+        reports[0].estimate = estimate
+    }
+
+    /// Finds listed towers for a report. A Field Test reading from a screenshot stands in for a phone that cannot report its cell.
+    func locate(_ r: TestPhoneReport, reading: FieldTestReading? = nil) async -> (TowerIdentity, CellLocator.Estimate?) {
+        let cell = reading ?? r.cell, network = r.network ?? NetworkCode(networkText)
+        let found = await TowerIdentity.resolve(cell, phone: r.position, network: network, in: container)
+        guard let serving = found.match?.position else { return (found, nil) }
+        var heard = [CellLocator.Heard(tower: serving, rsrp: cell.rsrp, ranging: reading == nil ? r.timingAdvance.map { (Double($0) + 0.5) * TimingAdvance.step(numerology: 0) } : nil)]
+        if reading == nil { heard += await TowerIdentity.neighbours(r.neighbours, near: serving, network: network, in: container) }
+        return (found, CellLocator.estimate(heard))
+    }
+
+    @discardableResult
+    private func add(_ new: TestPhoneReport, replacingLive: Bool) async throws -> TestPhoneReport {
+        var r = new
+        let (found, estimate) = await locate(r)
+        r.estimate = estimate
+        // Live readings arrive every few seconds, so they update one entry instead of filling the list.
+        if replacingLive, let top = reports.first, top.route == .wifi, r.received.timeIntervalSince(top.received) < 600 {
+            r.id = top.id
+            reports[0] = r
+        } else { reports = Array(([r] + reports).prefix(Self.kept)) }
+        identity = found
+        try save()
+        return r
+    }
+
+    func clear() throws { (reports, identity) = ([], nil); try save() }
 
     /// Unpairs: texts with the old code are ignored from now on.
     func renewCode() {
@@ -58,15 +98,35 @@ final class TestPhone {
 
     private func save() throws { try JSONEncoder().encode(reports).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
 
-    static func sentence(_ r: TestPhoneReport, _ nearby: [TowerIdentity.Place]) -> String {
-        guard let first = nearby.first, let d = first.distance else { return "No listed tower within about 15 km of it. Import a list for that area in Tower library." }
-        var s = "Nearest listed tower: \(first.name), \(Fmt.rough(max(1, d))) \(r.position.compass(to: first.position)) of the phone."
-        if nearby.count >= 3, let far = nearby[2].distance { s += " Three listed towers are within \(Fmt.rough(max(1, far)))." }
-        return s + " Inferred from its position. It may be using another tower."
+    /// Says what is known, and how, in the order that matters: the tower in use, then the nearest listed one.
+    static func sentence(_ r: TestPhoneReport, _ identity: TowerIdentity?) -> String {
+        var parts: [String] = []
+        if let m = identity?.match {
+            let name = m.name ?? identity?.site?.title ?? "a listed tower"
+            parts.append("Using \(name)\(r.position.map { ", \(Fmt.rough(max(1, $0.distance(to: m.position)))) \($0.compass(to: m.position)) of the phone" } ?? "").")
+            if r.position == nil, let e = r.estimate { parts.append("No GPS. The towers put the phone within about \(Fmt.rough(e.radius)) of the point on the map.") }
+        } else if let p = r.position {
+            if let first = identity?.nearby.first, let d = first.distance {
+                parts.append("Nearest listed tower: \(first.name), \(Fmt.rough(max(1, d))) \(p.compass(to: first.position)) of the phone.")
+                if let far = identity?.nearby.dropFirst(2).first?.distance { parts.append("Three listed towers are within \(Fmt.rough(max(1, far))).") }
+                parts.append("Inferred from its position. It may be using another tower.")
+            } else { parts.append("No listed tower within about 15 km of it. Import a list for that area in Tower library.") }
+        } else { parts.append("\(identity?.site?.title ?? "Its cell") is not in your lists, and there was no GPS, so its place is unknown.") }
+        return parts.joined(separator: " ")
     }
 
     #if DEBUG
-    func showExample() { reports = [TestPhoneReport(received: .now, position: GeoPoint(latitude: 41.503, longitude: -99.895), carrier: "Simulated", radio: "5G", bars: 3)] }
+    /// A made-up Android phone without GPS, heard by three made-up towers, for the CI screenshot.
+    func showExample() async {
+        let c = LocalFrame(origin: GeoPoint(latitude: 41.503, longitude: -99.895))
+        let context = ModelContext(container)
+        for (i, p) in [(500.0, 900.0), (-1400, 200), (900, -1500)].enumerated() {
+            context.insert(ReferenceTower(TowerRecord(name: "Simulated tower \(i + 1)", position: c.toGeo(x: p.0, y: p.1), radio: "LTE", mcc: 1, mnc: 1, areaCode: 7, cellID: (5000 + i) << 8 | 1, pci: 40 + i), source: "Simulated example"))
+        }
+        try? context.save()
+        let text = "CellScope \(code)\ncarrier: Simulated\nradio: LTE with 5G\nnet: 001-01\ncell: \(5000 << 8 | 1)\ntac: 7\npci: 40\nband: B66\nrsrp: -99\nnear: 41//-108;42//-112\nbattery: 81%\nmodel: Simulated Android\nwifi: Example, -52 dBm, 5180 MHz"
+        if let r = try? TestPhoneReport.parse(text, code: code) { _ = try? await add(r, replacingLive: false) }
+    }
     #endif
 }
 

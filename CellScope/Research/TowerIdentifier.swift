@@ -28,7 +28,7 @@ struct SiteID: Hashable, Sendable {
 }
 
 /// A network such as Verizon's 311-480.
-struct NetworkCode: Hashable, Sendable {
+struct NetworkCode: Codable, Hashable, Sendable {
     var mcc: Int
     var mnc: Int
 

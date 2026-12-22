@@ -84,6 +84,24 @@ struct TowerIdentity: Sendable {
     }
 }
 
+extension TowerIdentity {
+    /// Neighbour cells whose PCI points to exactly one listed place near the serving tower.
+    static func neighbours(_ heard: [TestPhoneReport.Neighbour], near serving: GeoPoint, network: NetworkCode?, in container: ModelContainer) async -> [CellLocator.Heard] {
+        guard !heard.isEmpty else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            let span = 0.1, wide = span / max(0.2, cos(serving.latitude * .pi / 180))
+            let south = serving.latitude - span, north = serving.latitude + span, west = serving.longitude - wide, east = serving.longitude + wide
+            let rows = (try? ModelContext(container).fetch(FetchDescriptor<ReferenceTower>(predicate: #Predicate {
+                $0.pci != nil && $0.latitude > south && $0.latitude < north && $0.longitude > west && $0.longitude < east
+            }))) ?? []
+            let towers = rows.map(\.record)
+            return heard.compactMap { n in
+                CellLocator.neighbour(pci: n.pci, near: serving, network: network, in: towers).map { .init(tower: $0, rsrp: n.rsrp) }
+            }
+        }.value
+    }
+}
+
 extension TowerIdentifier.Evidence {
     var title: String {
         switch self {

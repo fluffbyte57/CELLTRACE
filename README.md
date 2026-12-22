@@ -121,10 +121,11 @@ A rented Mac runs Xcode well, but your iPhone's USB port is on your desk, not in
 CellScope/
   App/         Entry point, service ownership, tabs
   Models/      Snapshot, observation record, SwiftData models, API catalogue
-  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, DirectionFinder, PhoneRanger, FieldTestScanner, TowerIdentity, TestPhone, Shortcuts actions
-  Research/    TriangulationEngine, TowerDatasetImporter, DistanceModels, DirectionLocator, TowerIdentifier, FieldTestParser, solver state
+  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, DirectionFinder, PhoneRanger, FieldTestScanner, TowerIdentity, TestPhone, AndroidLink, Shortcuts actions
+  Research/    TriangulationEngine, TowerDatasetImporter, DistanceModels, DirectionLocator, TowerIdentifier, CellLocator, FieldTestParser, solver state
   Views/       SwiftUI screens
 Config/        Info.plist
+Android/       CellScope Link, the companion app for a second phone
 Tests/         Core tests, run with `swift test`
 ```
 
@@ -177,14 +178,50 @@ The nearest tower is never given as the answer. Enter your network code (Verizon
 
 ## Test phone
 
-**Research > Test phone** tells you when a second phone that you own comes online, and which listed towers are nearest to it. That phone does not need CellScope. You build a shortcut on it that runs when Airplane Mode turns off and texts its position, carrier, radio technology and signal bars to your main phone. An automation there passes the text to CellScope's **Log Test Phone Report** action, which shows a notification. The app has the steps for both phones.
+**Research > Test phone** finds a second phone that you own and shows which tower it uses. Set it up only on a phone you own.
 
-- Only texts with your pairing code are read. CellScope cannot contact the other phone or ask it for anything.
+### Android, with CellScope Link
+
+`Android/` holds a small companion app. Android lets it read the real cell ID, signal strength, timing advance and neighbouring cells, so root is not needed or used.
+
+| | How it works | When |
+|---|---|---|
+| **Wi-Fi** | Encrypted directly between the phones with a key made from the pairing code | Both on the same network, with the Test phone screen open |
+| **Text** | It texts your iPhone when cellular connects, at most every ten minutes. You can also text it `CellScope CODE locate` or `CellScope CODE ring` | Anywhere with cellular signal |
+| **Bluetooth** | It broadcasts an ID that **Find direction** can point towards | Within about 10 m |
+
+**Location from towers.** If the serving cell is in your tower lists, CellScope estimates where the phone is from the towers alone and draws the circle it is probably in. In simulations the phone was inside that circle about 80% of the time. The middle was typically 0.6 km out where towers are dense and 1.2 km where they are sparse. Neighbouring cells improve it only slightly. The list must contain cell IDs, such as an OpenCelliD file; FCC lists work after you link a cell to a tower.
+
+**Install over USB**
+
+1. On the Android phone, open Settings > About phone > Software information and tap Build number seven times. Then turn on USB debugging in Developer options.
+2. Connect it to a computer that has [Android platform tools](https://developer.android.com/tools/releases/platform-tools) and accept the prompt on the phone.
+3. Download `CellScopeLink` from the latest **Android build** under Actions, unzip it, and run:
+
+```bash
+adb install -r CellScopeLink.apk
+```
+
+To build it yourself, run `gradle assembleRelease` in `Android/` with JDK 17 or newer and the Android SDK. Each build may be signed with a different local key. If an update is refused, uninstall the old version first.
+
+**Good to know**
+
+- A notification stays visible while it shares, with a Stop button. The app will not start without it.
+- It answers texts only from the number you saved, and only with the pairing code. Turn off RCS chats in Google Messages, because apps cannot see RCS messages.
+- It never reads the IMEI, IMSI, SIM or phone number.
+- Away from Wi-Fi there is no live view, because that would need a server. Texts fill that gap, and your carrier may charge for them.
+
+### iPhone, with Shortcuts
+
+That phone does not need CellScope. You build a shortcut on it that runs when Airplane Mode turns off and texts its position, carrier, radio technology and signal bars to your main phone. The app has the steps.
+
 - The tower is **inferred** from the phone's position. iOS does not give Shortcuts the cell ID, so to find the tower really in use, send a Field Test screenshot from the test phone and read it on the same screen.
 - Shortcuts has no trigger for cellular connecting. Airplane Mode turning off is the closest.
 - The steps make the test phone show a notification each time it reports. Keep it unlocked, because some people report that Shortcuts cannot send texts from a locked phone.
-- Set it up only on a phone you own.
-- Not yet tested on real phones.
+
+### Notifications on your main iPhone
+
+A Shortcuts automation passes texts with your pairing code to **Log Test Phone Report**, which shows a notification. Other texts are ignored. None of this has been tested on real phones yet.
 
 ## Bluetooth direction
 
@@ -248,7 +285,8 @@ Choosing screenshots needs no permission: iOS passes over only the ones you pick
 
 - Observations, towers and settings are stored only on the iPhone. The database is excluded from iCloud and computer backups.
 - Bluetooth devices are listed only while that screen is open and are not saved, except calibrations you make.
-- Test phone reports arrive as ordinary texts, so your carrier or Apple delivers them. CellScope keeps the last 30 on this iPhone and sends nothing.
+- Test phone reports arrive by text, delivered by your carrier or Apple, or directly over your Wi-Fi with encryption. CellScope keeps the last 30 on this iPhone.
+- CellScope sends the Android phone only requests: report, ring and stop ringing. Texts go out only when you press Send.
 - Find direction uses the camera to track movement. Pictures are not shown, saved or sent.
 - Screenshots are read on the phone and not kept.
 - A phone number you type is held in the Keychain for this device only, and is never exported.

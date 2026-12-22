@@ -16,11 +16,12 @@
 	<key>NSNearbyInteractionUsageDescription</key>
 	<string>CellScope measures the distance to another iPhone after its owner accepts. Nothing is saved.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>CellScope finds the other iPhone directly, without a server, so the two can measure the distance between them.</string>
+	<string>CellScope finds your other iPhone or Android phone directly, without a server, after you set it up on both.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_cellscope-uwb._tcp</string>
 		<string>_cellscope-uwb._udp</string>
+		<string>_cellscope-link._tcp</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

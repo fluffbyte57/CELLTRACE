@@ -179,6 +179,18 @@ final class TestPhoneReportTests: XCTestCase {
         XCTAssertEqual(problem("\(code)\nlat: 0\nlon: 0", code), .noPosition)
     }
 
+    func testAndroidReport() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_100)
+        let r = try TestPhoneReport.parse("CellScope \(code)\nsent: 1800000000\nradio: LTE\nnet: 311-480\ncell: 26448641\ntac: 7\npci: 12\nband: B66\nrsrp: -97\nta: 9\nnear: 44/66486/-101;9999//-90;45//-110\nwifi: Home: 5G, -50 dBm", code: code, received: now)
+        XCTAssertNil(r.position)
+        XCTAssertEqual(r.cell, FieldTestReading(cellID: 26448641, areaCode: 7, pci: 12, rsrp: -97, band: "B66"))
+        XCTAssertEqual(r.network, NetworkCode(mcc: 311, mnc: 480))
+        XCTAssertEqual(r.neighbours, [.init(pci: 44, arfcn: 66486, rsrp: -101), .init(pci: 45, arfcn: nil, rsrp: -110)])
+        XCTAssertEqual(r.timingAdvance, 9)
+        XCTAssertEqual(r.wifi, "Home: 5G, -50 dBm")
+        XCTAssertEqual(r.sent, Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
     func testCompass() {
         let p = GeoPoint(latitude: 41.5, longitude: -99.9)
         XCTAssertEqual(p.compass(to: GeoPoint(latitude: 41.6, longitude: -99.9)), "north")
@@ -186,3 +198,65 @@ final class TestPhoneReportTests: XCTestCase {
         XCTAssertEqual(p.compass(to: GeoPoint(latitude: 41.4, longitude: -99.9)), "south")
     }
 }
+
+final class CellLocatorTests: XCTestCase {
+    /// Phones placed at random among simulated towers, each using the strongest. Checks the error and the stated radius.
+    func testEstimatesInSimulatedCities() {
+        let frame = LocalFrame(origin: GeoPoint(latitude: 41.5, longitude: -99.9))
+        func run(_ use: (CellLocator.Heard) -> CellLocator.Heard, towers limit: Int) -> (error: Double, radius: Double, inside: Double) {
+            var errors: [Double] = [], radii: [Double] = [], inside = 0, trials = 100
+            for seed in 0..<trials {
+                var rng = SplitMix64(state: UInt64(seed) * 7 + 3)
+                let decay = Double.random(in: 2.9...3.6, using: &rng)
+                var heard: [CellLocator.Heard] = []
+                for _ in 0..<30 {
+                    let x = Double.random(in: -6000...6000, using: &rng), y = Double.random(in: -6000...6000, using: &rng), d = max(60, hypot(x, y))
+                    let rsrp: Double = -11 - 10 * decay * log10(d) + 9 * rng.gaussian()
+                    // Lists are out by a couple of hundred metres.
+                    let listed = frame.toGeo(x: x + 200 * rng.gaussian(), y: y + 200 * rng.gaussian())
+                    heard.append(.init(tower: listed, rsrp: rsrp, ranging: (d / 78).rounded(.down) * 78 + 78))
+                }
+                heard.sort { ($0.rsrp ?? -200) > ($1.rsrp ?? -200) }
+                heard = heard.filter { ($0.rsrp ?? -200) > -125 }.prefix(limit).enumerated().map { $0.offset == 0 ? use($0.element) : .init(tower: $0.element.tower, rsrp: $0.element.rsrp) }
+                guard let e = CellLocator.estimate(heard) else { trials -= 1; continue }
+                let miss = e.center.distance(to: frame.origin)
+                errors.append(miss); radii.append(e.radius)
+                if miss <= e.radius { inside += 1 }
+            }
+            return (errors.sorted()[errors.count / 2], radii.sorted()[radii.count / 2], Double(inside) / Double(trials))
+        }
+        let one = run({ .init(tower: $0.tower, rsrp: $0.rsrp) }, towers: 1), four = run({ .init(tower: $0.tower, rsrp: $0.rsrp) }, towers: 4), timed = run({ $0 }, towers: 4)
+        print("LOCATE one tower \(one); four \(four); four with timing \(timed)")
+        // Over many trials neighbours cut the error by only 5 to 9%, so here they just must not make it worse.
+        XCTAssertLessThan(four.error, one.error * 1.1)
+        XCTAssertLessThan(timed.error, one.error)
+        for r in [one, four, timed] { XCTAssertGreaterThan(r.inside, 0.7) }
+        XCTAssertNil(CellLocator.estimate([]))
+    }
+
+    func testAmbiguousNeighbourIsIgnored() {
+        let serving = GeoPoint(latitude: 41.5, longitude: -99.9)
+        func t(_ lat: Double, _ pci: Int) -> TowerRecord { TowerRecord(position: GeoPoint(latitude: lat, longitude: -99.9), pci: pci) }
+        XCTAssertNotNil(CellLocator.neighbour(pci: 5, near: serving, network: nil, in: [t(41.52, 5), t(41.521, 5), t(42.5, 5)]))
+        XCTAssertNil(CellLocator.neighbour(pci: 5, near: serving, network: nil, in: [t(41.52, 5), t(41.55, 5)]))
+        XCTAssertNil(CellLocator.neighbour(pci: 6, near: serving, network: nil, in: [t(41.52, 5)]))
+    }
+}
+
+#if canImport(CryptoKit)
+import CryptoKit
+
+final class LinkCryptoTests: XCTestCase {
+    /// Made with the Android app's own code, so the two stay compatible.
+    func testMatchesAndroid() throws {
+        func data(_ hex: String) -> Data { Data(stride(from: 0, to: hex.count, by: 2).map { i in UInt8(hex.dropFirst(i).prefix(2), radix: 16)! }) }
+        let key = try LinkCrypto.key(code: "abcd-efgh-2345"), hello = Data(repeating: 1, count: 16)
+        XCTAssertEqual(key.withUnsafeBytes { Data($0) }, data("e03f80d70018105b9d94a17b0e9d6420ca58eeea9f1ff0882cfdc133dadbb428"))
+        let ask = data("0202020202020202020202029f38969a403cecf42df7fff64f1d7ba673a7c8260b7b"), answer = data("030303030303030303030303f584734439b09f6ed872bda45e5adb1d1a945d88d8a44b352c8cb436")
+        XCTAssertEqual(try LinkCrypto.answer(answer, key: key, hello: hello, ask: ask), "CellScope é")
+        XCTAssertThrowsError(try LinkCrypto.answer(answer, key: key, hello: Data(repeating: 9, count: 16), ask: ask), "A replayed answer must fail")
+        XCTAssertThrowsError(try LinkCrypto.answer(answer, key: try LinkCrypto.key(code: "WRONGWRONG22"), hello: hello, ask: ask))
+        XCTAssertEqual(try LinkCrypto.ask("report", key: key, hello: hello).count, ask.count)
+    }
+}
+#endif
