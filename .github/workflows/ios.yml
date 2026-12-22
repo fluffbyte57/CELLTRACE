@@ -3,6 +3,7 @@
 name: iOS build
 on:
   push:
+    paths-ignore: ['**.md']
   workflow_dispatch:
 permissions:
   contents: read

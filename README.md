@@ -22,16 +22,69 @@ Requires iOS 17 or later. Xcode does not run on Windows, so a Mac has to compile
 
 ### Route A: Mac with Xcode (full debugging)
 
-Needs Xcode 16 or later, and a version that supports your iPhone's iOS.
+You need a Mac, a USB cable and an Apple Account. A free one is enough. Allow time for the Xcode download, which is several gigabytes.
 
-1. Push from Windows, then on the Mac: `git clone https://github.com/fluffbyte57/CELLTRACE.git`
-2. Open `CellScope.xcodeproj`. Do not open the folder or `Package.swift`.
-3. **Xcode > Settings > Accounts**: add your Apple Account.
-4. Select the **CellScope** target > **Signing & Capabilities**. Keep *Automatically manage signing* on and choose your team. The bundle ID includes your team ID, so it is already unique.
-5. Connect the iPhone by USB, unlock it, and tap **Trust**.
-6. On the iPhone: **Settings > Privacy & Security > Developer Mode**, turn it on and restart. The switch appears after Xcode first sees the phone.
-7. Select your iPhone as the destination and press **Run**.
-8. If iOS says the developer is untrusted: **Settings > General > VPN & Device Management**, then trust your account.
+**1. Install Xcode**
+
+1. Install **Xcode** from the Mac App Store. It must be version 16 or later and support your iPhone's iOS version, so take the newest one your Mac can run.
+2. Open it once, accept the licence, and install the **iOS** platform if it asks.
+
+**2. Get the project**
+
+Open **Terminal** on the Mac and run:
+
+```bash
+git clone https://github.com/fluffbyte57/CELLTRACE.git ~/CELLTRACE
+```
+
+```bash
+open ~/CELLTRACE/CellScope.xcodeproj
+```
+
+If macOS offers to install the command line tools, accept and run the first command again. Without git, use **Code > Download ZIP** on GitHub, unzip it, and double-click `CellScope.xcodeproj`. Open that file, not the folder or `Package.swift`.
+
+**3. Set up signing**
+
+1. **Xcode > Settings > Accounts**, press **+**, choose **Apple Account** and sign in.
+2. In the left sidebar click the blue **CellScope** project icon at the top, then the **CellScope** target, then **Signing & Capabilities**.
+3. Leave **Automatically manage signing** on. Under **Team**, choose your name with *(Personal Team)*.
+
+The bundle ID fills in with your team ID, so it is already unique.
+
+**4. Prepare the iPhone**
+
+1. Connect it by USB, unlock it, tap **Trust** and enter your passcode.
+2. In Xcode, choose your iPhone from the device menu in the top toolbar, in place of a simulator. The first connection can take a few minutes to prepare.
+3. On the iPhone open **Settings > Privacy & Security > Developer Mode**, turn it on, restart, and confirm. The switch appears only after Xcode has seen the phone.
+
+**5. Run it**
+
+1. Press **Run** (the play button, or Command-R). If the Mac asks for your login password to use a signing key, enter it and choose **Always Allow**.
+2. The first time, iOS may refuse to open the app. Go to **Settings > General > VPN & Device Management**, tap your Apple Account, tap **Trust**, then press Run again.
+3. In CellScope, tap **Allow location** on Overview.
+
+The app stays on the phone after you unplug it. With a free account it stops opening after 7 days: connect the phone and press Run again. Your recordings are kept as long as you do not delete the app.
+
+**Updating later**
+
+```bash
+cd ~/CELLTRACE && git pull --autostash
+```
+
+`--autostash` keeps the team you chose in step 3. Then press Run again.
+
+**If something goes wrong**
+
+| Message | Fix |
+|---|---|
+| *Signing for "CellScope" requires a development team* | Choose a team (part 3) |
+| *Failed to register bundle identifier* | Change **Bundle Identifier** to something unique, such as `com.yourname.cellscope` |
+| *Developer Mode disabled* | Turn it on (part 4) |
+| *Untrusted Developer* | Trust your account (part 5) |
+| iPhone is missing or "unavailable" | Unlock it, reconnect the cable, tap Trust, and check that Xcode supports its iOS version |
+| *iOS … is not installed* | **Xcode > Settings > Components**, then install that iOS platform |
+| *Maximum number of apps for free development profiles* | Delete another app you installed this way; the limit is 3 |
+| Any other red error | Copy its full text; it names the file and line |
 
 ### Route B: Windows only (no Mac, no debugger)
 
@@ -40,7 +93,7 @@ Needs Xcode 16 or later, and a version that supports your iPhone's iOS.
 1. On GitHub, open **Actions > iOS build > latest run** and download **CellScope-unsigned**. Unzip it to get `CellScope-unsigned.ipa`.
 2. Install a sideloading tool on Windows, such as [Sideloadly](https://sideloadly.io). Follow its instructions for Apple's device drivers.
 3. Connect the iPhone by USB, choose the `.ipa`, sign in with an Apple Account, and start.
-4. Turn on Developer Mode and trust the account, as in steps 6 and 8 above.
+4. Turn on Developer Mode and trust the account, as in parts 4 and 5 above.
 
 Know before you use it: Sideloadly is a third-party tool that is not affiliated with Apple or this project, and it handles your Apple Account sign-in. Consider a separate Apple Account. You also get no breakpoints, console or Instruments.
 
