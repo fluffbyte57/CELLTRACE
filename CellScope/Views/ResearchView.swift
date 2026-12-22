@@ -11,6 +11,7 @@ struct ResearchView: View {
             case "signal": SignalDistanceView()
             case "bluetooth": BluetoothView()
             case "more": MoreDataView()
+            case "phone": PhoneDistanceView()
             default: menu
             }
         }
@@ -20,6 +21,7 @@ struct ResearchView: View {
         Screen(title: "Research") {
             link("Position solver", "Estimate a receiver's position from three or more towers and distances. Simulate, or enter your own.", "scope") { PositioningLabView() }
             link("Distance from signal", "A distance range from the signal strength or timing advance shown in Field Test.", "ruler") { SignalDistanceView() }
+            link("iPhone distance", "Accurate distance to another iPhone running CellScope.", "arrow.left.and.right") { PhoneDistanceView() }
             link("Bluetooth distance", "Roughly how far away nearby Bluetooth devices are.", "wave.3.right") { BluetoothView() }
             link("Get more cell data", "Signal bars, signal strength and cell ID that apps can't read by themselves.", "square.and.arrow.down") { MoreDataView() }
             link("Positioning methods", "Trilateration, triangulation, GPS, sector and network-based location, and how they differ.", "book") { PositioningGuideView() }

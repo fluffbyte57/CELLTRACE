@@ -12,7 +12,7 @@ There is no backend, account, API key, analytics or third-party code. Every valu
 | **Cellular** | Each service entry, network path, link quality, daily signal-bar histogram, carrier evidence, change log, API availability |
 | **Map** | Live position and accuracy radius, trail, observation markers, imported towers |
 | **Observations** | Sessions, history, charts, CSV and JSON export, delete |
-| **Research** | Position solver, distance from signal strength, Bluetooth distance, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
+| **Research** | Position solver, distance from signal strength, distance to another iPhone, Bluetooth distance, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
 
 Two real radio-condition sources are used that are easy to miss: `nw_path_get_link_quality` (iOS 26+, live and coarse) and MetricKit's `MXCellularConditionMetric` (daily time at each signal-bar level).
 
@@ -121,14 +121,14 @@ A rented Mac runs Xcode well, but your iPhone's USB port is on your desk, not in
 CellScope/
   App/         Entry point, service ownership, tabs
   Models/      Snapshot, observation record, SwiftData models, API catalogue
-  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, FieldTestScanner, Shortcuts action
+  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, PhoneRanger, FieldTestScanner, Shortcuts action
   Research/    TriangulationEngine, TowerDatasetImporter, DistanceModels, FieldTestParser, solver state
   Views/       SwiftUI screens
 Config/        Info.plist
 Tests/         Core tests, run with `swift test`
 ```
 
-Frameworks: SwiftUI, CoreTelephony, CoreLocation, MapKit, Network, SwiftData, Charts, MetricKit, CoreBluetooth, Vision, AppIntents.
+Frameworks: SwiftUI, CoreTelephony, CoreLocation, MapKit, Network, SwiftData, Charts, MetricKit, CoreBluetooth, NearbyInteraction, MultipeerConnectivity, Vision, AppIntents.
 
 **Sampling.** Nothing is polled. An observation is written when the network changes (immediately), when you move farther than both the chosen distance and the GPS error, when you mark one, or after a quiet interval (60 s by default). GPS runs only while Overview or Map is visible, or while recording.
 
@@ -163,6 +163,8 @@ These routes use features Apple gives the phone's owner. The app has step-by-ste
 **From signal strength.** Uses the urban formulas in 3GPP TR 38.901, table 7.4.1-1. The near end assumes an obstructed path and the far end a clear one, each widened for shadowing, unknown transmit power and losses around the phone. The transmit powers and losses are typical values chosen for this app, not data about a real site. Expect ranges such as 200 m to 4 km. The result has no direction and does not identify a tower.
 
 **From timing advance.** One step is about 78 m on LTE and 39 m on mid-band 5G. This is a real time-of-flight measurement, but iOS does not give it to apps and Field Test may not show it.
+
+**Between two iPhones.** Uses the Ultra Wideband chip (iPhone 11 and later, not SE or "e" models) to time signals between the phones, so this is a measurement, not an estimate from strength. Open **Research > iPhone distance** on both, tap the other phone's name, and accept there. Direction appears only when iOS provides it.
 
 **From Bluetooth.** Uses the log-distance model on the median of recent readings. Bodies, walls and orientation can change the result several times over. Calibrating a device at one metre helps. iOS 27 adds [Channel Sounding](https://developer.apple.com/documentation/corebluetooth/measuring-distance-between-devices-using-channel-sounding), a true distance measurement, but it needs an iPhone 17 or later and a compatible paired accessory. CellScope does not use it yet.
 
@@ -200,6 +202,7 @@ To copy files over USB from Windows, use the **Apple Devices** app: select the i
 | Location, while using | Pairs readings with positions and draws the trail | Observations are recorded without coordinates |
 | Precise location | Useful accuracy | Positions may be kilometres out |
 | Bluetooth | Bluetooth distance screen only; asked when you open it | That screen stays empty |
+| Local network, Nearby Interactions | iPhone distance screen only | The two phones cannot find or measure each other |
 
 Choosing screenshots needs no permission: iOS passes over only the ones you pick.
 
@@ -211,7 +214,7 @@ Choosing screenshots needs no permission: iOS passes over only the ones you pick
 - Bluetooth devices are listed only while that screen is open and are not saved, except calibrations you make.
 - Screenshots are read on the phone and not kept.
 - A phone number you type is held in the Keychain for this device only, and is never exported.
-- CellScope makes no network requests of its own. **Apple's MapKit does**: showing a map downloads tiles from Apple for the area on screen, so Apple can infer that area. Avoid the Map tab and the solver if that matters to you.
+- CellScope contacts no servers of its own. The iPhone distance screen connects directly to another nearby iPhone, encrypted, only while it is open and after both sides agree. **Apple's MapKit does**: showing a map downloads tiles from Apple for the area on screen, so Apple can infer that area. Avoid the Map tab and the solver if that matters to you.
 - Data leaves the phone only when you use the share sheet. Exports contain precise location history, so share them with care.
 
 ## Known limitations

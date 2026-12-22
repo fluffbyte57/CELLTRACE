@@ -32,6 +32,8 @@ struct APICapability: Identifiable {
                   detail: "Your own shortcut can read bars, carrier name, country code and roaming, and pass them to CellScope. Bars only, not dBm."),
             .init(name: "Bluetooth signal strength", access: .available, source: "CBCentralManager",
                   detail: "RSSI of advertising devices, used for a rough distance. iOS 27 adds Channel Sounding, a true distance measurement, for iPhone 17 and later with a compatible paired accessory. CellScope does not use it yet."),
+            .init(name: "Distance to another iPhone", access: .available, source: "Nearby Interaction (iPhone 11+, not SE or e models)",
+                  detail: "Ultra Wideband time of flight between two phones that both agree. Cell towers do not take part in this."),
             .init(name: "App cellular permission", access: .available, source: "CTCellularData.restrictedState",
                   detail: "Whether you have allowed this app to use cellular data."),
         ]),

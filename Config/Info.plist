@@ -11,6 +11,15 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>CellScope estimates how far away nearby Bluetooth devices are from their signal strength. The list stays on this iPhone and is not saved.</string>
+	<key>NSNearbyInteractionUsageDescription</key>
+	<string>CellScope measures the distance to another iPhone after its owner accepts. Nothing is saved.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>CellScope finds the other iPhone directly, without a server, so the two can measure the distance between them.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_cellscope-uwb._tcp</string>
+		<string>_cellscope-uwb._udp</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
