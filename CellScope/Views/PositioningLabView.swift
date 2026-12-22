@@ -62,25 +62,9 @@ struct PositioningLabView: View {
     private var map: some View {
         MapReader { proxy in
             Map(position: $camera) {
-                ForEach(lab.solvedSites) { s in
-                    MapCircle(center: s.position.coordinate, radius: s.distance ?? 0).foregroundStyle(.clear).stroke(Theme.series, lineWidth: 1.5)
-                }
-                ForEach(lab.sites) { s in
-                    Annotation(s.name, coordinate: s.position.coordinate) { TowerGlyph() }
-                }
-                if let s = lab.solution {
-                    MapPolygon(coordinates: TriangulationEngine.ellipsePoints(center: s.position, s.ellipse95).map(\.coordinate))
-                        .foregroundStyle(Theme.caution.opacity(0.2)).stroke(Theme.caution, lineWidth: 1.5)
-                    Annotation("Estimate", coordinate: s.position.coordinate) {
-                        Circle().fill(Theme.caution).frame(width: 12, height: 12).overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
-                    }
-                    if let alt = s.alternative {
-                        Annotation("Also possible", coordinate: alt.coordinate) { Circle().strokeBorder(Theme.caution, lineWidth: 2).frame(width: 12, height: 12) }
-                    }
-                }
-                if let r = lab.receiver {
-                    Annotation("Simulated receiver", coordinate: r.coordinate) { Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.white) }
-                }
+                towerLayer
+                estimateLayer
+                receiverLayer
             }
             .mapStyle(.standard(elevation: .flat, emphasis: .muted))
             .onTapGesture { point in
@@ -93,6 +77,34 @@ struct PositioningLabView: View {
         .frame(height: 340)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(placing ? Theme.caution : Theme.hairline))
+    }
+
+    @MapContentBuilder private var towerLayer: some MapContent {
+        ForEach(lab.solvedSites) { s in
+            MapCircle(center: s.position.coordinate, radius: s.distance ?? 0).foregroundStyle(.clear).stroke(Theme.series, lineWidth: 1.5)
+        }
+        ForEach(lab.sites) { s in
+            Annotation(s.name, coordinate: s.position.coordinate) { TowerGlyph() }
+        }
+    }
+
+    @MapContentBuilder private var estimateLayer: some MapContent {
+        if let s = lab.solution {
+            MapPolygon(coordinates: TriangulationEngine.ellipsePoints(center: s.position, s.ellipse95).map(\.coordinate))
+                .foregroundStyle(Theme.caution.opacity(0.2)).stroke(Theme.caution, lineWidth: 1.5)
+            Annotation("Estimate", coordinate: s.position.coordinate) {
+                Circle().fill(Theme.caution).frame(width: 12, height: 12).overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
+            }
+            if let alt = s.alternative {
+                Annotation("Also possible", coordinate: alt.coordinate) { Circle().strokeBorder(Theme.caution, lineWidth: 2).frame(width: 12, height: 12) }
+            }
+        }
+    }
+
+    @MapContentBuilder private var receiverLayer: some MapContent {
+        if let r = lab.receiver {
+            Annotation("Simulated receiver", coordinate: r.coordinate) { Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.white) }
+        }
     }
 
     private var result: some View {
@@ -127,7 +139,7 @@ struct PositioningLabView: View {
                         }
                 }
                 .chartXScale(domain: -residualLimit(s)...residualLimit(s))
-                .chartXAxis { AxisMarks { AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel() } }
+                .chartXAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel() } }
                 .frame(height: CGFloat(rows.count) * 28 + 28)
                 Note("Positive means the estimate is farther from the tower than the distance supplied.").padding(.top, 6)
             } else if let f = lab.failure { Note(f) }
@@ -235,9 +247,14 @@ private struct TowerPicker: View {
     @Query(sort: \ReferenceTower.addedAt, order: .reverse) private var towers: [ReferenceTower]
     @State private var search = ""
 
+    private var results: [ReferenceTower] {
+        let matches = towers.lazy.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.summary.localizedCaseInsensitiveContains(search) }
+        return Array(matches.prefix(200))
+    }
+
     var body: some View {
         NavigationStack {
-            List(towers.lazy.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.summary.localizedCaseInsensitiveContains(search) }.prefix(200)) { t in
+            List(results) { t in
                 Button { pick(t); dismiss() } label: {
                     VStack(alignment: .leading) { Text(t.title).foregroundStyle(.white); Note(t.summary) }
                 }

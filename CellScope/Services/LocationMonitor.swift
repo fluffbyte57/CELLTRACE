@@ -39,7 +39,7 @@ final class LocationMonitor: NSObject {
     private(set) var lastError: String?
 
     @ObservationIgnored var onFix: ((LocationFix) -> Void)?
-    @ObservationIgnored private let manager = CLLocationManager()
+    @ObservationIgnored private let manager: CLLocationManager
 
     /// A visible screen needs live position.
     var isDisplayed = false { didSet { if isDisplayed != oldValue { apply() } } }
@@ -48,6 +48,8 @@ final class LocationMonitor: NSObject {
     var allowsBackground = false { didSet { if allowsBackground != oldValue { apply() } } }
 
     override init() {
+        let manager = CLLocationManager()
+        self.manager = manager
         authorization = manager.authorizationStatus
         isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()

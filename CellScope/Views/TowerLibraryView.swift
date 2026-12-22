@@ -15,7 +15,7 @@ struct TowerLibraryView: View {
     @State private var pendingDelete: String?
 
     private var sources: [(name: String, count: Int)] {
-        Dictionary(grouping: towers, by: \.source).map { ($0.key, $0.value.count) }.sorted { $0.0 < $1.0 }
+        Dictionary(grouping: towers, by: \.source).map { (name: $0.key, count: $0.value.count) }.sorted { $0.name < $1.name }
     }
 
     var body: some View {
@@ -67,7 +67,7 @@ struct TowerLibraryView: View {
                             titleVisibility: .visible, presenting: pendingDelete) { name in
             Button("Delete towers", role: .destructive) {
                 do {
-                    try context.delete(model: ReferenceTower.self, where: #Predicate { $0.source == name })
+                    try context.delete(model: ReferenceTower.self, where: #Predicate<ReferenceTower> { $0.source == name })
                     try context.save()
                 } catch { message = error.localizedDescription }
             }

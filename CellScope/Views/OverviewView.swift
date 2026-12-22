@@ -136,7 +136,9 @@ struct RecorderPanel: View {
                     Button { showsMark = true } label: { Label("Mark", systemImage: "plus") }.buttonStyle(.bordered)
                 }
                 Spacer()
-                Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Sampling settings")
+                Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
+                    .buttonStyle(.borderless) // keeps a List row from treating the whole row as this button
+                    .accessibilityLabel("Sampling settings")
             }
             if logger.state == .recording, !location.isAuthorized {
                 Note("Recording without coordinates because location access is off.").padding(.top, 10)

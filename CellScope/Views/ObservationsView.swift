@@ -184,7 +184,7 @@ private struct SessionCharts: View {
                     .foregroundStyle(Theme.color(i.technology.map { RadioTechnology(rawValue: $0).generation }))
                     .cornerRadius(2)
             }
-            .chartXAxis { AxisMarks { AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel(format: .dateTime.hour().minute()) } }
+            .chartXAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel(format: .dateTime.hour().minute()) } }
             .frame(height: CGFloat(lanes) * 32 + 28)
             Note("Gaps are times with no observations.").padding(.top, 6)
         }
@@ -206,8 +206,8 @@ private struct SessionCharts: View {
                     }
                 }
                 .chartXSelection(value: $selected)
-                .chartXAxis { AxisMarks { AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel(format: .dateTime.hour().minute()) } }
-                .chartYAxis { AxisMarks { AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel() } }
+                .chartXAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel(format: .dateTime.hour().minute()) } }
+                .chartYAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel() } }
                 .frame(height: 150)
                 Note("Radius of likely error; lower is better. Touch the chart to read a value.").padding(.top, 6)
             }
@@ -242,7 +242,7 @@ struct ObservationDetailView: View {
                 Hairline()
                 FieldRow("Link quality", FieldValue(record.cellularLinkQuality))
                 Hairline()
-                FieldRow("Carrier", record.carrierName.map { .value($0, record.carrierSource ?? .userEntered) } ?? .restricted)
+                FieldRow("Carrier", record.carrierName.map { FieldValue.value($0, record.carrierSource ?? .userEntered) } ?? .restricted)
             }
             Panel(title: "Position of this phone") {
                 if let p = record.point {
@@ -290,7 +290,7 @@ struct ObservationDetailView: View {
     /// from Field Test match the dataset. Proximity alone is never treated as evidence.
     private func findMatches() {
         guard let cell = record.fieldTest?.cellID, let area = record.fieldTest?.areaCode else { return }
-        var d = FetchDescriptor<ReferenceTower>(predicate: #Predicate { $0.cellID == cell && $0.areaCode == area })
+        var d = FetchDescriptor<ReferenceTower>(predicate: #Predicate<ReferenceTower> { $0.cellID == cell && $0.areaCode == area })
         d.fetchLimit = 5
         matches = (try? context.fetch(d)) ?? []
     }

@@ -80,9 +80,9 @@ struct RootView: View {
     /// Debug builds accept `-startTab map` as a launch argument, used by the CI screenshots.
     private static var initialTab: AppTab {
         #if DEBUG
-        UserDefaults.standard.string(forKey: "startTab").flatMap(AppTab.init(rawValue:)) ?? .overview
+        return UserDefaults.standard.string(forKey: "startTab").flatMap(AppTab.init(rawValue:)) ?? .overview
         #else
-        .overview
+        return .overview
         #endif
     }
 

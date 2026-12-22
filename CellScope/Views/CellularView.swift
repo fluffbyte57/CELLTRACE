@@ -97,11 +97,11 @@ struct CellularView: View {
         return Panel(title: "Carrier") {
             FieldRow("Name", cellular.carrierField(label: carrierLabel))
             Hairline()
-            FieldRow("Country code (MCC)", c.mcc.map { .value($0) } ?? .restricted)
+            FieldRow("Country code (MCC)", c.mcc.map { FieldValue.value($0) } ?? .restricted)
             Hairline()
-            FieldRow("Network code (MNC)", c.mnc.map { .value($0) } ?? .restricted)
+            FieldRow("Network code (MNC)", c.mnc.map { FieldValue.value($0) } ?? .restricted)
             Hairline()
-            FieldRow("ISO country", c.isoCountry.map { .value($0) } ?? .restricted)
+            FieldRow("ISO country", c.isoCountry.map { FieldValue.value($0) } ?? .restricted)
             Hairline()
             HStack {
                 Text("Your label").foregroundStyle(Theme.secondary)

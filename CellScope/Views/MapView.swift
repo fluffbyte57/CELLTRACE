@@ -66,27 +66,10 @@ struct MapView: View {
     var body: some View {
         NavigationStack {
             Map(position: $camera, selection: $selection) {
-                if let f = location.fix {
-                    MapCircle(center: f.point.coordinate, radius: f.horizontalAccuracy)
-                        .foregroundStyle(Theme.accent.opacity(0.12)).stroke(Theme.accent.opacity(0.6), lineWidth: 1)
-                }
-                if location.isAuthorized { UserAnnotation() }
-                if showsTrail {
-                    ForEach(Array(trail.segments.enumerated()), id: \.offset) { _, s in
-                        MapPolyline(coordinates: s.map(\.coordinate)).stroke(Theme.accent, lineWidth: 2)
-                    }
-                }
-                if showsObservations {
-                    ForEach(trail.markers) { m in
-                        Annotation("", coordinate: m.point.coordinate) { TechnologyTag(technology: m.technology) }
-                            .tag(Selection.observation(m.id))
-                    }
-                }
-                if showsTowers {
-                    ForEach(towers) { t in
-                        Annotation(t.title, coordinate: t.position.coordinate) { TowerGlyph() }.tag(Selection.tower(t.id))
-                    }
-                }
+                positionLayer
+                trailLayer
+                observationLayer
+                towerLayer
             }
             .mapStyle(.standard(elevation: .flat, emphasis: .muted))
             .mapControls { MapUserLocationButton(); MapCompass(); MapScaleView() }
@@ -116,6 +99,39 @@ struct MapView: View {
                         }
                     } label: { Label("Session", systemImage: "clock.arrow.circlepath") }
                 }
+            }
+        }
+    }
+
+    @MapContentBuilder private var positionLayer: some MapContent {
+        if let f = location.fix {
+            MapCircle(center: f.point.coordinate, radius: f.horizontalAccuracy)
+                .foregroundStyle(Theme.accent.opacity(0.12)).stroke(Theme.accent.opacity(0.6), lineWidth: 1)
+        }
+        if location.isAuthorized { UserAnnotation() }
+    }
+
+    @MapContentBuilder private var trailLayer: some MapContent {
+        if showsTrail {
+            ForEach(Array(trail.segments.enumerated()), id: \.offset) { _, s in
+                MapPolyline(coordinates: s.map(\.coordinate)).stroke(Theme.accent, lineWidth: 2)
+            }
+        }
+    }
+
+    @MapContentBuilder private var observationLayer: some MapContent {
+        if showsObservations {
+            ForEach(trail.markers) { m in
+                Annotation("", coordinate: m.point.coordinate) { TechnologyTag(technology: m.technology) }
+                    .tag(Selection.observation(m.id))
+            }
+        }
+    }
+
+    @MapContentBuilder private var towerLayer: some MapContent {
+        if showsTowers {
+            ForEach(towers) { t in
+                Annotation(t.title, coordinate: t.position.coordinate) { TowerGlyph() }.tag(Selection.tower(t.id))
             }
         }
     }
@@ -154,7 +170,7 @@ struct MapView: View {
         guard showsTowers, let r = region else { towers = []; towersInView = 0; return }
         let south = r.center.latitude - r.span.latitudeDelta / 2, north = r.center.latitude + r.span.latitudeDelta / 2
         let west = r.center.longitude - r.span.longitudeDelta / 2, east = r.center.longitude + r.span.longitudeDelta / 2
-        var d = FetchDescriptor<ReferenceTower>(predicate: #Predicate {
+        var d = FetchDescriptor<ReferenceTower>(predicate: #Predicate<ReferenceTower> {
             $0.latitude >= south && $0.latitude <= north && $0.longitude >= west && $0.longitude <= east
         })
         towersInView = (try? context.fetchCount(d)) ?? 0
