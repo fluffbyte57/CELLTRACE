@@ -22,6 +22,7 @@ import android.telephony.CellSignalStrengthLte;
 import android.telephony.CellSignalStrengthNr;
 import android.telephony.TelephonyManager;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
@@ -83,17 +84,27 @@ final class Report {
                 if (l != null && (best == null || age(l) < age(best))) best = l;
             }
             if (best != null && age(best) < 20_000 && best.getAccuracy() < 50) return best;
-            String provider = Build.VERSION.SDK_INT >= 31 && m.isProviderEnabled(LocationManager.FUSED_PROVIDER) ? LocationManager.FUSED_PROVIDER
-                    : m.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : LocationManager.NETWORK_PROVIDER;
-            if (!m.isProviderEnabled(provider)) return best;
-            AtomicReference<Location> fresh = new AtomicReference<>();
-            CountDownLatch done = new CountDownLatch(1);
+            // GPS is slow or blind indoors and Wi-Fi positioning is quick but rough, so all are asked at once.
+            List<String> providers = providers(m);
+            List<Location> fresh = Collections.synchronizedList(new ArrayList<>());
+            CountDownLatch done = new CountDownLatch(providers.size());
             CancellationSignal stop = new CancellationSignal();
-            m.getCurrentLocation(provider, stop, Runnable::run, l -> { fresh.set(l); done.countDown(); });
-            if (!await(done, wait)) stop.cancel();
-            if (fresh.get() != null) return fresh.get();
+            for (String p : providers) m.getCurrentLocation(p, stop, Runnable::run, l -> { if (l != null) fresh.add(l); done.countDown(); });
+            await(done, wait);
+            stop.cancel();
+            Location sharpest = null;
+            synchronized (fresh) { for (Location l : fresh) if (sharpest == null || l.getAccuracy() < sharpest.getAccuracy()) sharpest = l; }
+            if (sharpest != null) return sharpest;
         } catch (SecurityException | IllegalArgumentException e) { return best; }
         return best;
+    }
+
+    /** The usable sources of position, for this and for the live view. */
+    static List<String> providers(LocationManager m) {
+        List<String> on = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31 && m.isProviderEnabled(LocationManager.FUSED_PROVIDER)) on.add(LocationManager.FUSED_PROVIDER);
+        for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) if (m.isProviderEnabled(p)) on.add(p);
+        return on;
     }
 
     // Cells

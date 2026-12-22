@@ -16,6 +16,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -64,6 +66,9 @@ public class LinkService extends Service {
     private NsdManager.RegistrationListener advert;
     private ConnectivityManager.NetworkCallback cellular;
     private AdvertiseCallback beacon;
+    private final LocationListener watching = l -> { };
+    private final Runnable idle = this::stopWatching;
+    private boolean isWatching;
     private MediaPlayer player;
     private int oldVolume = -1;
     private long started, lastText = -TEXT_GAP;
@@ -98,6 +103,7 @@ public class LinkService extends Service {
     @Override public void onDestroy() {
         if (running == this) running = null;
         main.removeCallbacksAndMessages(null);
+        stopWatching();
         quiet();
         try { if (server != null) server.close(); } catch (IOException ignored) { }
         try { if (advert != null) getSystemService(NsdManager.class).unregisterService(advert); } catch (RuntimeException ignored) { }
@@ -170,7 +176,7 @@ public class LinkService extends Service {
             String command = Secure.open(key, ask, Secure.label("ask"), hello);
             String reply;
             switch (command) {
-                case "report": reply = Report.build(this, code, "asked over Wi-Fi", false, 6000); say("Answered your iPhone over Wi-Fi"); break;
+                case "report": main.post(this::watchPosition); reply = Report.build(this, code, "asked over Wi-Fi", false, 6000); say("Answered your iPhone over Wi-Fi"); break;
                 case "ring": main.post(this::ring); reply = "ok"; break;
                 case "quiet": main.post(this::quiet); reply = "ok"; break;
                 default: reply = "unknown";
@@ -179,6 +185,23 @@ public class LinkService extends Service {
         } catch (IOException | GeneralSecurityException ignored) {
             // A stranger or a dropped connection. It learns nothing.
         }
+    }
+
+    private void stopWatching() {
+        if (isWatching) getSystemService(LocationManager.class).removeUpdates(watching);
+        isWatching = false;
+    }
+
+    /** Keeps the position warm while the iPhone is watching, and stops a minute after it last asked. */
+    private void watchPosition() {
+        main.removeCallbacks(idle);
+        main.postDelayed(idle, 60_000);
+        if (isWatching || running != this) return;
+        LocationManager m = getSystemService(LocationManager.class);
+        try {
+            for (String p : Report.providers(m)) m.requestLocationUpdates(p, 2000, 0, watching, Looper.getMainLooper());
+            isWatching = true;
+        } catch (RuntimeException ignored) { /* Location was switched off or refused. The report then says so by leaving it out. */ }
     }
 
     // Texts

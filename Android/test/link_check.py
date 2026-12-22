@@ -65,6 +65,12 @@ for _ in range(10):
     if report: break
     time.sleep(3)
 if not report: sys.exit("no encrypted answer")
+# The emulator passes on a position only while something is listening, so set it and ask again, as the iPhone does.
+for _ in range(12):
+    adb("emu", "geo", "fix", "-99.9", "41.5")
+    report = ask(port, key(CODE), "report")
+    if "\nlat: " in report: break
+    time.sleep(2)
 print(report)
 assert report.startswith("CellScope " + CODE)
 for k in ["lat: 41.5", "lon: -99.9", "battery: ", "model: ", "radio: ", "cell: "]:
