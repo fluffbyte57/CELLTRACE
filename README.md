@@ -202,7 +202,7 @@ The nearest tower is never given as the answer. Enter your network code (Verizon
 adb install -r CellScopeLink.apk
 ```
 
-To build it yourself, run `gradle assembleRelease` in `Android/` with JDK 17 or newer and the Android SDK. Each build may be signed with a different local key. If an update is refused, uninstall the old version first.
+To build it yourself, run `./gradlew assembleRelease` in `Android/` with JDK 17 or newer and the Android SDK. Each build may be signed with a different local key. If an update is refused, uninstall the old version first.
 
 **Good to know**
 
