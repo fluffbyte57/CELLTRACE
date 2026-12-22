@@ -30,11 +30,19 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          # avdmanager and the emulator disagree about the default folder on these runners.
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          mkdir -p $ANDROID_AVD_HOME
           image="system-images;android-34;google_apis;x86_64"
           yes | sdkmanager "$image" emulator platform-tools > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
           echo no | avdmanager create avd -n test -k "$image" --device pixel_6 > /dev/null
           emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 400 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          pid=$!
+          for i in $(seq 100); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 $pid 2>/dev/null && [ $i -lt 100 ] || { echo "::error::The emulator did not start"; tail -40 emulator.log; df -h /; exit 1; }
+            sleep 3
+          done
           sleep 20
           adb install app/build/outputs/apk/debug/app-debug.apk
           pip install -q cryptography
