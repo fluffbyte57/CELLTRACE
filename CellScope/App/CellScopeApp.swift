@@ -49,10 +49,12 @@ final class AppModel {
     let signal = SignalHistory()
     let lab = PositioningLabModel()
     let logger: ObservationLogger
+    let testPhone: TestPhone
 
     init() throws {
         container = try Store.makeContainer()
         logger = ObservationLogger(context: container.mainContext, cellular: cellular, location: location)
+        testPhone = TestPhone(container: container)
         cellular.start()
         signal.start()
         Self.shared = self

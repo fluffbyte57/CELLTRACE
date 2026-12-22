@@ -24,6 +24,7 @@ let package = Package(
                 "Research/FieldTestParser.swift",
                 "Research/DirectionLocator.swift",
                 "Research/TowerIdentifier.swift",
+                "Research/TestPhoneReport.swift",
             ]
         ),
         .testTarget(name: "CellScopeCoreTests", dependencies: ["CellScopeCore"]),

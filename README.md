@@ -12,7 +12,7 @@ There is no backend, account, API key, analytics or third-party code. Every valu
 | **Cellular** | Each service entry, network path, link quality, daily signal-bar histogram, carrier evidence, change log, API availability |
 | **Map** | Live position and accuracy radius, trail, observation markers, imported towers |
 | **Observations** | Sessions, history, charts, CSV and JSON export, delete |
-| **Research** | Position solver, distance from signal strength, distance to another iPhone, Bluetooth distance and direction, tower identification, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
+| **Research** | Position solver, distance from signal strength, distance to another iPhone, Bluetooth distance and direction, tower identification, test phone reports, ways to get more cell data, positioning methods explained, tower library, device observations by technology |
 
 Two real radio-condition sources are used that are easy to miss: `nw_path_get_link_quality` (iOS 26+, live and coarse) and MetricKit's `MXCellularConditionMetric` (daily time at each signal-bar level).
 
@@ -121,7 +121,7 @@ A rented Mac runs Xcode well, but your iPhone's USB port is on your desk, not in
 CellScope/
   App/         Entry point, service ownership, tabs
   Models/      Snapshot, observation record, SwiftData models, API catalogue
-  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, DirectionFinder, PhoneRanger, FieldTestScanner, TowerIdentity, Shortcuts actions
+  Services/    CellularMonitor, LocationMonitor, ObservationLogger, SamplingPolicy, ExportService, SignalHistory, BluetoothRanger, DirectionFinder, PhoneRanger, FieldTestScanner, TowerIdentity, TestPhone, Shortcuts actions
   Research/    TriangulationEngine, TowerDatasetImporter, DistanceModels, DirectionLocator, TowerIdentifier, FieldTestParser, solver state
   Views/       SwiftUI screens
 Config/        Info.plist
@@ -175,6 +175,17 @@ The nearest tower is never given as the answer. Enter your network code (Verizon
 
 **One-step shortcut (experimental).** Take Screenshot, then Get Current Location, then **Identify Tower from Screenshot**, assigned to the Action button. Not yet tested on a real iPhone.
 
+## Test phone
+
+**Research > Test phone** tells you when a second phone that you own comes online, and which listed towers are nearest to it. That phone does not need CellScope. You build a shortcut on it that runs when Airplane Mode turns off and texts its position, carrier, radio technology and signal bars to your main phone. An automation there passes the text to CellScope's **Log Test Phone Report** action, which shows a notification. The app has the steps for both phones.
+
+- Only texts with your pairing code are read. CellScope cannot contact the other phone or ask it for anything.
+- The tower is **inferred** from the phone's position. iOS does not give Shortcuts the cell ID, so to find the tower really in use, send a Field Test screenshot from the test phone and read it on the same screen.
+- Shortcuts has no trigger for cellular connecting. Airplane Mode turning off is the closest.
+- The steps make the test phone show a notification each time it reports. Keep it unlocked, because some people report that Shortcuts cannot send texts from a locked phone.
+- Set it up only on a phone you own.
+- Not yet tested on real phones.
+
 ## Bluetooth direction
 
 Bluetooth gives iPhone apps no angle, so this is an estimate and not Find My's Precision Finding, which uses Ultra Wideband hardware in the item. As you turn, your body weakens signals from behind. As you walk, the signal follows distance. CellScope combines both with ARKit's motion tracking and scores a map of possible positions, similar to [published research](https://chendy.tech/static/assets/files/LocBLE_conext.pdf) that located beacons to within 1 to 2 m.
@@ -225,6 +236,7 @@ To copy files over USB from Windows, use the **Apple Devices** app: select the i
 | Location, while using | Pairs readings with positions and draws the trail | Observations are recorded without coordinates |
 | Precise location | Useful accuracy | Positions may be kilometres out |
 | Bluetooth | Bluetooth finder only; asked when you open it | That screen stays empty |
+| Notifications | Test phone only; asked when you tap Allow notifications | Reports are still saved |
 | Camera | Find direction only, to track movement; asked when you open it | Bluetooth distance still works |
 | Local network, Nearby Interactions | iPhone distance screen only | The two phones cannot find or measure each other |
 
@@ -236,6 +248,7 @@ Choosing screenshots needs no permission: iOS passes over only the ones you pick
 
 - Observations, towers and settings are stored only on the iPhone. The database is excluded from iCloud and computer backups.
 - Bluetooth devices are listed only while that screen is open and are not saved, except calibrations you make.
+- Test phone reports arrive as ordinary texts, so your carrier or Apple delivers them. CellScope keeps the last 30 on this iPhone and sends nothing.
 - Find direction uses the camera to track movement. Pictures are not shown, saved or sent.
 - Screenshots are read on the phone and not kept.
 - A phone number you type is held in the Keychain for this device only, and is never exported.

@@ -178,9 +178,7 @@ struct TowerIdentityResult: View {
 
     private func away(_ p: GeoPoint) -> String? {
         guard let phone else { return nil }
-        let v = LocalFrame(origin: phone).toLocal(p), names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
-        let step = Int((atan2(v.x, v.y) / (.pi / 4)).rounded())
-        return "\(Fmt.rough(max(1, phone.distance(to: p)))) \(names[(step + 8) % 8]) of the reading"
+        return "\(Fmt.rough(max(1, phone.distance(to: p)))) \(phone.compass(to: p)) of the reading"
     }
 }
 

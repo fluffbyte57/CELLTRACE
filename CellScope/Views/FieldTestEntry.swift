@@ -4,12 +4,13 @@ import SwiftUI
 /// Field Test values, typed or read from screenshots. For use inside a Form section.
 struct FieldTestEntry: View {
     @Binding var reading: FieldTestReading
+    var filter = PHPickerFilter.screenshots
     @State private var photos: [PhotosPickerItem] = []
     @State private var message: String?
     @State private var scanning = false
 
     var body: some View {
-        PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: .screenshots) { Label("Read from screenshots", systemImage: "text.viewfinder") }
+        PhotosPicker(selection: $photos, maxSelectionCount: 6, matching: filter) { Label("Read from screenshots", systemImage: "text.viewfinder") }
             .disabled(scanning)
             .onChange(of: photos) { _, new in if !new.isEmpty { Task { await scan(new) } } }
         if scanning { ProgressView() }

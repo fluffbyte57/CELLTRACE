@@ -153,3 +153,36 @@ final class TowerIdentityTests: XCTestCase {
         XCTAssertThrowsError(try SignalPattern.analyse(Array(repeating: one, count: 50), candidates: [])) { XCTAssertEqual($0 as? SignalPattern.Problem, .tooFewPlaces(1)) }
     }
 }
+
+final class TestPhoneReportTests: XCTestCase {
+    private let code = "K7Q2MXAB"
+
+    func testParsing() throws {
+        let text = TestPhoneReport.template(code: code).replacingOccurrences(of: "[Latitude]", with: "41.5").replacingOccurrences(of: "[Longitude]", with: "-99,9")
+            .replacingOccurrences(of: "[Carrier Name]", with: "Verizon").replacingOccurrences(of: "[Number of Signal Bars]", with: "3")
+        let r = try TestPhoneReport.parse(text, code: code)
+        XCTAssertEqual(r.position, GeoPoint(latitude: 41.5, longitude: -99.9))
+        XCTAssertEqual(r.carrier, "Verizon")
+        XCTAssertEqual(r.bars, 3)
+        XCTAssertNil(r.radio, "An unconnected variable is missing, not a value")
+    }
+
+    func testRejectsOtherTexts() {
+        func problem(_ t: String, _ c: String) -> TestPhoneReport.Problem? {
+            do { _ = try TestPhoneReport.parse(t, code: c); return nil } catch { return error as? TestPhoneReport.Problem }
+        }
+        XCTAssertEqual(problem("CellScope WRONG234\nlat: 41.5\nlon: -99.9", code), .wrongCode)
+        XCTAssertEqual(problem("CellScope \(code)X\nlat: 41.5\nlon: -99.9", code), .wrongCode)
+        XCTAssertEqual(problem("lat: 1\nlon: 2", ""), .wrongCode)
+        XCTAssertEqual(problem(TestPhoneReport.template(code: code), code), .noPosition)
+        XCTAssertEqual(problem("\(code)\nlat: 141.5\nlon: 2", code), .noPosition)
+        XCTAssertEqual(problem("\(code)\nlat: 0\nlon: 0", code), .noPosition)
+    }
+
+    func testCompass() {
+        let p = GeoPoint(latitude: 41.5, longitude: -99.9)
+        XCTAssertEqual(p.compass(to: GeoPoint(latitude: 41.6, longitude: -99.9)), "north")
+        XCTAssertEqual(p.compass(to: GeoPoint(latitude: 41.5, longitude: -100)), "west")
+        XCTAssertEqual(p.compass(to: GeoPoint(latitude: 41.4, longitude: -99.9)), "south")
+    }
+}

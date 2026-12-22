@@ -17,6 +17,12 @@ struct GeoPoint: Codable, Hashable, Sendable {
         let h = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
         return 2 * r * asin(min(1, sqrt(h)))
     }
+
+    /// Which way `other` lies, as one of eight compass directions.
+    func compass(to other: GeoPoint) -> String {
+        let v = LocalFrame(origin: self).toLocal(other), names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+        return names[(Int((atan2(v.x, v.y) / (.pi / 4)).rounded()) + 8) % 8]
+    }
 }
 
 /// Local east/north tangent-plane approximation using the WGS-84 radii of curvature at `origin`.

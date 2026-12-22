@@ -128,7 +128,9 @@ struct DirectionLocator: Sendable {
     }
 
     private mutating func refresh() {
-        let top = zip(score, prior).lazy.map { $0 + $1 }.max() ?? 0, count = unknowns.count
+        let count = unknowns.count
+        var top = -Double.infinity
+        for i in score.indices { top = max(top, score[i] + prior[i]) }
         var total = 0.0
         for c in probability.indices {
             var p = 0.0
