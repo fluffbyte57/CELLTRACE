@@ -77,12 +77,15 @@ struct IdentifyTowerView: View {
     private func insertExample() throws {
         networkText = "001-01"
         let frame = LocalFrame(origin: GeoPoint(latitude: 41.503, longitude: -99.895)), source = "Simulated example"
-        for (i, p) in [(900.0, 700.0), (-1500, 300), (400, -1800), (2200, -500)].enumerated() {
+        let sites: [(Double, Double)] = [(900, 700), (-1500, 300), (400, -1800), (2200, -500)]
+        for (i, p) in sites.enumerated() {
             context.insert(ReferenceTower(TowerRecord(name: "Simulated tower \(i + 1)", position: frame.toGeo(x: p.0, y: p.1)), source: source))
         }
         context.insert(ReferenceTower(TowerRecord(name: "Simulated cell", position: frame.toGeo(x: 980, y: 640), radio: "LTE", mcc: 1, mnc: 1, areaCode: 7, cellID: 4242 << 8 | 2), source: source))
-        for (x, y) in [(0.0, 0.0), (600, 100), (1300, 300), (1500, 1100), (700, 1500), (-300, 900), (1100, 900), (300, 500)] {
-            let r = FieldTestReading(cellID: 4242 << 8 | 1, areaCode: 7, rsrp: (-11 - 33 * log10(max(30, hypot(x - 900, y - 700)))).rounded(), band: "B66")
+        let stops: [(Double, Double)] = [(0, 0), (600, 100), (1300, 300), (1500, 1100), (700, 1500), (-300, 900), (1100, 900), (300, 500)]
+        for (x, y) in stops {
+            let away: Double = max(30, hypot(x - 900, y - 700)), level: Double = -11 - 33 * log10(away)
+            let r = FieldTestReading(cellID: 4242 << 8 | 1, areaCode: 7, rsrp: level.rounded(), band: "B66")
             let l = CLLocation(coordinate: frame.toGeo(x: x, y: y).coordinate, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: .now)
             try logger.log(r, at: LocationFix(l))
         }

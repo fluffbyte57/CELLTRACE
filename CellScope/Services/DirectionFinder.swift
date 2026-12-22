@@ -107,12 +107,16 @@ final class DirectionFinder {
     /// Simulated readings of a device to the front right, so CI can show the screen without a radio or camera.
     private func showExample() {
         var l = DirectionLocator(model: BluetoothDistance())
-        let path = (0..<36).map { DirectionLocator.Pose(x: 0, y: 0, heading: Double($0) / 36 * 2 * .pi) }
-            + (1...10).map { .init(x: 0, y: Double($0) * 0.3, heading: 0) } + (1...10).map { .init(x: -Double($0) * 0.3, y: 3, heading: 0) }
+        var path: [DirectionLocator.Pose] = []
+        for i in 0..<36 { path.append(.init(x: 0, y: 0, heading: Double(i) * Double.pi / 18)) }
+        for i in 1...10 { path.append(.init(x: 0, y: Double(i) * 0.3, heading: 0)) }
+        for i in 1...10 { path.append(.init(x: Double(i) * -0.3, y: 3, heading: 0)) }
         for p in path {
-            let dx = 2 - p.x, dy = 6 - p.y, d = hypot(dx, dy), facing = (dx * sin(p.heading) + dy * cos(p.heading)) / d
-            rssi = -59 - 25 * log10(d) - 4 * (1 - facing)
-            l.add(rssi: rssi ?? 0, at: p)
+            let dx: Double = 2 - p.x, dy: Double = 6 - p.y, d: Double = hypot(dx, dy)
+            let facing: Double = (dx * sin(p.heading) + dy * cos(p.heading)) / d
+            let level: Double = -59 - 25 * log10(d) - 4 * (1 - facing)
+            rssi = level
+            l.add(rssi: level, at: p)
         }
         locator = l
         (turnCoverage, walked, sideways, isTracking, isHearing) = (l.turnCoverage, l.walked, l.sidewaysSpread, true, true)
